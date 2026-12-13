@@ -68,6 +68,7 @@ async def test_full(hass: HomeAssistant, nas, hass_client, tmp_path):
     hass.config.config_dir = str(tmp_path)
     hass.config.language = "nl"
     assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "media_source", {})
     hass.states.async_set("binary_sensor.deurbel_persoon", "off", {"friendly_name": "Deurbel Persoon"})
     entry = MockConfigEntry(domain=DOMAIN, data=DATA, options={"cameras": {"3": {"triggers": ["binary_sensor.deurbel_persoon"], "pre_roll": 5, "post_roll": 5}}})
     entry.add_to_hass(hass)
@@ -113,7 +114,6 @@ async def test_full(hass: HomeAssistant, nas, hass_client, tmp_path):
     assert resp["camera_id"] == 3
 
     # media source
-    assert await async_setup_component(hass, "media_source", {})
     await hass.async_block_till_done(wait_background_tasks=True)
     from homeassistant.components import media_source
     with patch("homeassistant.components.http.auth.async_sign_path", side_effect=lambda h, p, e, **k: p + "?authSig=x"), \
