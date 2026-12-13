@@ -1,0 +1,172 @@
+# Surveillance Station for Home Assistant
+
+[![Validate](https://github.com/larsoss/ha-surveillance-station/actions/workflows/validate.yml/badge.svg)](https://github.com/larsoss/ha-surveillance-station/actions/workflows/validate.yml)
+[![Release](https://img.shields.io/github/v/release/larsoss/ha-surveillance-station)](https://github.com/larsoss/ha-surveillance-station/releases)
+
+Browse your **Synology Surveillance Station** recordings in Home Assistant with a **DS cam style timeline**: a scrollable bar with recordings (grey) and events (blue). Drag to any moment and the recording plays from there, straight from your NAS.
+
+Home Assistant does **not** record anything itself and does not store copies of your recordings. Clips are cut from the Surveillance Station recording when you play them.
+
+## Features
+
+- **Timeline card** (`custom:surveillance-station-card`)
+  - live view of any camera entity
+  - scrollable, zoomable timeline (5 minutes to 24 hours) with recordings and events
+  - drag or tap to play from any moment; pieces are chained automatically
+  - *Last event* / *Next event*, 10 s back / forward, pause, 1x–8x speed, LIVE
+  - loaded automatically, no dashboard resource needed
+- **Events from your own sensors**: pick binary sensors per camera (for example the person/visitor/pet sensors of a Reolink camera). Their history becomes the blue blocks on the timeline, so events from *before* you installed the integration show up as far back as your recorder goes.
+- **Entities per camera**
+  - `sensor.<camera>_last_event`: time of the last event, with `types`, `duration`, `active`, `clip`, `thumbnail` and a list of recent `events`
+  - `image.<camera>_last_event`: thumbnail of the last event
+  - `sensor.<camera>_events_today`
+- **Media browser**: *Media → Surveillance Station → camera → events*
+- **Automation event** `surveillance_station_event` with `phase: start` / `end`, including `clip` and `thumbnail` URLs
+- English and Dutch, [more languages welcome](CONTRIBUTING.md)
+
+## Requirements
+
+- Home Assistant 2024.12 or newer
+- Synology DSM with Surveillance Station, recording the cameras **continuously** (the timeline plays any moment, so there must be a recording)
+- A DSM account with access to Surveillance Station (see below)
+- Optional: binary sensors that detect events for each camera (motion, person, visitor, ...), for example from the Reolink, ONVIF or Frigate integration
+
+## Installation
+
+### Marketplace (recommended)
+
+1. Open **Settings → Marketplace**.
+2. Search for **Surveillance Station** and install it.
+   *Not in the catalog yet?* Choose **⋮ → Add from link** and enter `https://github.com/larsoss/ha-surveillance-station` (type: integration).
+3. Restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/surveillance_station` into `/config/custom_components/` and restart Home Assistant.
+
+## Configuration
+
+### 1. Create a DSM account
+
+Create a dedicated user in DSM, for example `homeassistant`:
+
+- DSM: allow only the **Surveillance Station** application, and do not enable 2-step verification for this account.
+- Surveillance Station → **Privilege settings**: give it a profile that allows **live view** and **playback / download** of the cameras you want to use.
+
+### 2. Add the integration
+
+**Settings → Devices & services → Add integration → Surveillance Station**
+
+| Field | Value |
+|---|---|
+| Host | IP address or host name of the NAS |
+| Port | `5001` (HTTPS) or `5000` (HTTP) |
+| Use HTTPS | on |
+| Verify SSL certificate | off for the default self-signed DSM certificate |
+| Username / password | the account from step 1 |
+
+All cameras of Surveillance Station are added as devices.
+
+### 3. Choose the event sensors per camera
+
+**Configure → choose a camera**
+
+| Option | Description |
+|---|---|
+| Trigger sensors | Binary sensors that start an event, e.g. `binary_sensor.front_door_person`, `binary_sensor.front_door_visitor` |
+| Pre-roll | Seconds before the event that *Last/Next event* and clips start (default 5) |
+| Post-roll | Seconds after the event that a clip ends (default 5) |
+| Surveillance Station event recordings | Experimental: also show recordings that Surveillance Station made in event mode |
+
+Sensors that switch on within 20 seconds of each other are merged into one event.
+
+### 4. Add the card
+
+```yaml
+type: custom:surveillance-station-card
+entity: sensor.front_door_last_event
+live_entity: camera.front_door
+title: Front door
+zoom: 7200
+chunk: 60
+muted: false
+transparent: false
+aspect_ratio: 4 / 3
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `entity` | – | **Required.** The *Last event* sensor of the camera |
+| `live_entity` | – | Camera entity for the live view and the LIVE button |
+| `title` | `Camera` | Card title |
+| `zoom` | `7200` | Visible timeline span in seconds |
+| `chunk` | `60` | Seconds of recording fetched per piece (5–120) |
+| `muted` | `false` | Start playback muted |
+| `transparent` | `false` | No card background, border or shadow |
+| `aspect_ratio` | `4 / 3` | Aspect ratio of the video area |
+
+**Using the timeline**: drag the bar to scroll through time and release to play from the white line, or tap a spot. Use the mouse wheel or the + / − buttons to zoom.
+
+## Automations
+
+`surveillance_station_event` is fired when an event starts and ends:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: surveillance_station_event
+    event_data:
+      camera: Front door
+      phase: start
+```
+
+Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`, `clip`, `thumbnail`. See [`examples/`](examples) for a notification with a thumbnail.
+
+## Services
+
+| Service | Description |
+|---|---|
+| `surveillance_station.list_recordings` | Returns the raw recording list of a camera (troubleshooting) |
+| `surveillance_station.api_call` | Read-only call to any `SYNO.SurveillanceStation.*` API (only `List`/`Get`/`Query`/... methods) |
+
+## How it works
+
+| What | Where it comes from |
+|---|---|
+| Grey blocks | `SYNO.SurveillanceStation.Event` list of recordings |
+| Blue blocks | Recorder history of your trigger sensors + events stored by the integration |
+| Playback | `SYNO.SurveillanceStation.Recording` download with an offset, cut to the requested piece |
+| Live view | Your camera entity in Home Assistant |
+
+### Storage
+
+- Events: `.storage/surveillance_station.<entry_id>`, 30 days, at most 500 per camera
+- Thumbnails: `/config/surveillance_station/thumbs`, a snapshot at the start of each event, removed after 30 days
+- Clips: only temporarily in `/tmp/surveillance_station` (at most 8 pieces, removed after 15 minutes), needed so browsers and iOS can seek
+
+## Troubleshooting
+
+- **"Custom element doesn't exist: surveillance-station-card"**: reload the page with Ctrl+Shift+R, or clear the frontend cache in the companion app.
+- **"No recording at this time"**: the camera was not recording at that moment, or the account lacks playback/download permission.
+- **No blue blocks**: no trigger sensors are configured for the camera, or the recorder does not keep their history.
+- **Debug logging**:
+
+  ```yaml
+  logger:
+    logs:
+      custom_components.surveillance_station: debug
+  ```
+
+  The diagnostics download of the integration contains the camera list and the available Surveillance Station APIs (credentials are redacted).
+
+## Contributing and translations
+
+Bug reports, ideas and pull requests are welcome. Adding a language only takes two JSON files, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Disclaimer
+
+This is a community project and is not affiliated with or endorsed by Synology. Synology and Surveillance Station are trademarks of Synology Inc.
+
+## License
+
+[MIT](LICENSE)

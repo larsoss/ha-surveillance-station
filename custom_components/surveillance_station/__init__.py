@@ -1,0 +1,178 @@
+"""Synology Surveillance Station: timeline, events and clips in Home Assistant."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+import logging
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+import voluptuous as vol
+
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_SSL,
+    CONF_USERNAME,
+    Platform,
+)
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
+
+from .api import AuthError, SurveillanceStationApi, SurveillanceStationError
+from .const import (
+    CARD_FILE,
+    CONF_VERIFY_SSL,
+    DEFAULT_VERIFY_SSL,
+    DOMAIN,
+    SERVICE_LIST_RECORDINGS,
+    STATIC_URL,
+    VERSION,
+)
+from .events import EventManager
+from .timeline import PlayView, async_register_websocket
+from .views import ClipView, ThumbView
+
+_LOGGER = logging.getLogger(__name__)
+READ_ONLY_PREFIXES = ("List", "Get", "Query", "Count", "Enum", "Load", "Search")
+
+PLATFORMS = [Platform.SENSOR, Platform.IMAGE]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+@dataclass
+class SSRuntime:
+    """Runtime data per config entry."""
+
+    api: SurveillanceStationApi
+    cameras: dict[int, dict[str, Any]]
+    manager: EventManager
+
+
+type SSConfigEntry = ConfigEntry[SSRuntime]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register views, the card and services once."""
+    hass.http.register_view(ClipView())
+    hass.http.register_view(ThumbView())
+    hass.http.register_view(PlayView())
+    async_register_websocket(hass)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
+    )
+    add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={VERSION}")
+
+    async def _list_recordings(call: ServiceCall) -> ServiceResponse:
+        wanted = str(call.data["camera"]).strip().lower()
+        hours = float(call.data.get("hours", 2))
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state is not ConfigEntryState.LOADED:
+                continue
+            runtime: SSRuntime = entry.runtime_data
+            for cid, cam in runtime.cameras.items():
+                if wanted in (str(cid), cam["name"].lower()):
+                    now = dt_util.utcnow().timestamp()
+                    try:
+                        raw = await runtime.api.list_recordings_raw(cid, now - hours * 3600, now, 50)
+                    except SurveillanceStationError as err:
+                        raise ServiceValidationError(str(err)) from err
+                    return {"camera_id": cid, "camera": cam["name"], "response": raw}
+        raise ServiceValidationError(f"Camera '{call.data['camera']}' not found")
+
+    async def _api_call(call: ServiceCall) -> ServiceResponse:
+        method = str(call.data["method"])
+        if not method.startswith(READ_ONLY_PREFIXES):
+            raise ServiceValidationError("Only read methods (List/Get/Query/...) are allowed")
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state is not ConfigEntryState.LOADED:
+                continue
+            runtime: SSRuntime = entry.runtime_data
+            try:
+                data = await runtime.api.request(
+                    call.data["api"], method, int(call.data.get("version", 1)), **call.data.get("params", {})
+                )
+            except SurveillanceStationError as err:
+                raise ServiceValidationError(str(err)) from err
+            return {"response": data}
+        raise ServiceValidationError("No loaded Surveillance Station config entry")
+
+    hass.services.async_register(
+        DOMAIN,
+        "api_call",
+        _api_call,
+        schema=vol.Schema(
+            {
+                vol.Required("api"): vol.All(cv.string, vol.Match(r"^SYNO\.SurveillanceStation\.")),
+                vol.Required("method"): cv.string,
+                vol.Optional("version", default=1): vol.Coerce(int),
+                vol.Optional("params", default={}): dict,
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_RECORDINGS,
+        _list_recordings,
+        schema=vol.Schema(
+            {
+                vol.Required("camera"): cv.string,
+                vol.Optional("hours", default=2): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=168)),
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
+    """Set up a Surveillance Station config entry."""
+    session = async_get_clientsession(
+        hass, verify_ssl=entry.data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
+    )
+    api = SurveillanceStationApi(
+        session,
+        entry.data[CONF_HOST],
+        entry.data[CONF_PORT],
+        entry.data[CONF_USERNAME],
+        entry.data[CONF_PASSWORD],
+        entry.data[CONF_SSL],
+    )
+    try:
+        await api.login()
+        cameras = {cam["id"]: cam for cam in await api.list_cameras()}
+    except AuthError as err:
+        raise ConfigEntryAuthFailed(str(err)) from err
+    except (SurveillanceStationError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise ConfigEntryNotReady(f"Surveillance Station not reachable: {err}") from err
+
+    manager = EventManager(hass, entry, api, cameras)
+    await manager.async_start()
+    entry.runtime_data = SSRuntime(api=api, cameras=cameras, manager=manager)
+    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.manager.async_stop()
+        await entry.runtime_data.api.logout()
+    return unloaded
+
+
+async def _async_reload(hass: HomeAssistant, entry: SSConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)

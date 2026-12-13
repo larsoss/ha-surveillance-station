@@ -1,0 +1,29 @@
+{
+  "title": "Camera",
+  "loading": "Loading…",
+  "entity_missing": "Entity not found",
+  "choose_time": "Pick a time on the timeline",
+  "play_pause": "Play/pause",
+  "speed": "Speed",
+  "zoom_in": "Zoom in",
+  "zoom_out": "Zoom out",
+  "live": "LIVE",
+  "last_event": "Last event",
+  "next_event": "Next event",
+  "back_10": "10 s back",
+  "forward_10": "10 s forward",
+  "timeline_failed": "Loading the timeline failed",
+  "sign_failed": "Could not sign the playback URL",
+  "fetching": "Fetching recording…",
+  "no_recording": "No recording at this time",
+  "not_found": "{entity} not found",
+  "days": [
+    "Sun",
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat"
+  ]
+}

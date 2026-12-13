@@ -1,0 +1,361 @@
+"""Small async client for the Synology Surveillance Station Web API."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+import aiohttp
+
+_LOGGER = logging.getLogger(__name__)
+
+API_INFO = "SYNO.API.Info"
+API_AUTH = "SYNO.API.Auth"
+API_CAMERA = "SYNO.SurveillanceStation.Camera"
+API_RECORDING = "SYNO.SurveillanceStation.Recording"
+API_EVENT_LEGACY = "SYNO.SurveillanceStation.Event"
+
+# Session expired / invalid -> log in again
+SESSION_ERRORS = {105, 106, 107, 119}
+# Login errors that require new credentials
+AUTH_ERRORS = {400, 401, 402, 403, 404, 406, 407, 408, 409, 410}
+
+
+class SurveillanceStationError(Exception):
+    """Generic Surveillance Station error."""
+
+
+class AuthError(SurveillanceStationError):
+    """Login failed."""
+
+
+class NotFoundError(SurveillanceStationError):
+    """Requested recording does not exist."""
+
+
+def _ts(value: Any) -> float:
+    """Convert an SS timestamp (s or ms) to seconds."""
+    try:
+        val = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if val > 1e12:  # milliseconds
+        val /= 1000
+    return val
+
+
+_FILE_TS = re.compile(r"-(\d{13})-")
+
+
+def _start_from_path(path: Any) -> float:
+    """Start time from the file name, e.g. Deurbel-20261213-145459-1797170099359-7.mp4."""
+    match = _FILE_TS.search(str(path or ""))
+    return int(match.group(1)) / 1000 if match else 0.0
+
+
+def normalize_recording(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalise a recording from Recording/Event.List."""
+    start = _ts(raw.get("startTime", raw.get("start_time"))) or _start_from_path(raw.get("filePath"))
+    return {
+        "id": raw.get("id", raw.get("eventId")),
+        "camera_id": raw.get("cameraId", raw.get("camera_id")),
+        "start": start,
+        "stop": 0.0 if raw.get("recording") else _ts(raw.get("stopTime", raw.get("stop_time"))),
+        "mode": raw.get("mode"),
+        "reason": raw.get("reason"),
+        "status": raw.get("status"),
+        "mount_id": raw.get("mountId"),
+    }
+
+
+class SurveillanceStationApi:
+    """Client for Surveillance Station via DSM."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        host: str,
+        port: int,
+        username: str,
+        password: str,
+        use_ssl: bool,
+    ) -> None:
+        scheme = "https" if use_ssl else "http"
+        self._base = f"{scheme}://{host}:{port}/webapi"
+        self._session = session
+        self._username = username
+        self._password = password
+        self._sid: str | None = None
+        self._apis: dict[str, dict[str, Any]] = {}
+        self._login_lock = asyncio.Lock()
+        self._find_cache: dict[tuple[int, int], tuple[float, list[dict[str, Any]]]] = {}
+
+    # ------------------------------------------------------------------ base
+    @property
+    def api_info(self) -> dict[str, dict[str, Any]]:
+        """Discovered APIs with versions (for diagnostics)."""
+        return {k: v for k, v in self._apis.items() if "SurveillanceStation" in k or k == API_AUTH}
+
+    async def _get_json(self, path: str, params: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
+        url = f"{self._base}/{path}"
+        async with self._session.get(
+            url, params=_clean(params), timeout=aiohttp.ClientTimeout(total=timeout)
+        ) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _discover(self) -> None:
+        data = await self._get_json(
+            "query.cgi", {"api": API_INFO, "version": 1, "method": "query", "query": "ALL"}
+        )
+        if not data.get("success"):
+            raise SurveillanceStationError("SYNO.API.Info returned no result")
+        self._apis = data.get("data", {})
+        if API_CAMERA not in self._apis:
+            raise SurveillanceStationError("Surveillance Station is not installed or not reachable")
+
+    def has_api(self, name: str) -> bool:
+        return name in self._apis
+
+    def _api(self, name: str, preferred: int) -> tuple[str, int]:
+        info = self._apis.get(name)
+        if not info:
+            raise SurveillanceStationError(f"API {name} is not available on this NAS")
+        version = max(int(info.get("minVersion", 1)), min(preferred, int(info.get("maxVersion", preferred))))
+        return info.get("path", "entry.cgi"), version
+
+    async def login(self) -> None:
+        """Log in and keep the sid."""
+        if not self._apis:
+            await self._discover()
+        path, version = self._api(API_AUTH, 6)
+        data = await self._get_json(
+            path,
+            {
+                "api": API_AUTH,
+                "version": version,
+                "method": "login",
+                "account": self._username,
+                "passwd": self._password,
+                "session": "SurveillanceStation",
+                "format": "sid",
+            },
+        )
+        if not data.get("success"):
+            code = data.get("error", {}).get("code")
+            if code in AUTH_ERRORS:
+                raise AuthError(f"Login refused (code {code})")
+            raise SurveillanceStationError(f"Login failed (code {code})")
+        self._sid = data["data"]["sid"]
+        _LOGGER.debug("Ingelogd op Surveillance Station")
+
+    async def logout(self) -> None:
+        if not self._sid or not self._apis:
+            return
+        try:
+            path, version = self._api(API_AUTH, 6)
+            await self._get_json(
+                path,
+                {"api": API_AUTH, "version": version, "method": "logout", "session": "SurveillanceStation", "_sid": self._sid},
+                timeout=10,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        self._sid = None
+
+    async def _ensure_login(self) -> str:
+        if self._sid is None:
+            async with self._login_lock:
+                if self._sid is None:
+                    await self.login()
+        assert self._sid is not None
+        return self._sid
+
+    async def request(self, api: str, method: str, preferred: int, **params: Any) -> dict[str, Any]:
+        """JSON request with automatic re-login."""
+        for attempt in range(2):
+            sid = await self._ensure_login()
+            path, version = self._api(api, preferred)
+            data = await self._get_json(
+                path, {"api": api, "method": method, "version": version, "_sid": sid, **params}
+            )
+            if data.get("success"):
+                return data.get("data", {}) or {}
+            code = data.get("error", {}).get("code")
+            if code in SESSION_ERRORS and attempt == 0:
+                self._sid = None
+                continue
+            raise SurveillanceStationError(f"{api}.{method} returned error code {code}")
+        raise SurveillanceStationError(f"{api}.{method} failed")
+
+    # --------------------------------------------------------------- cameras
+    async def list_cameras(self) -> list[dict[str, Any]]:
+        data = await self.request(API_CAMERA, "List", 9)
+        cameras = []
+        for cam in data.get("cameras", []):
+            if cam.get("deleted"):
+                continue
+            cameras.append(
+                {
+                    "id": int(cam["id"]),
+                    "name": cam.get("newName") or cam.get("name") or f"Camera {cam['id']}",
+                    "vendor": cam.get("vendor"),
+                    "model": cam.get("model"),
+                    "enabled": cam.get("enabled", True),
+                }
+            )
+        return cameras
+
+    async def snapshot(self, camera_id: int) -> bytes:
+        """Current snapshot of a camera."""
+        for attempt in range(2):
+            sid = await self._ensure_login()
+            path, version = self._api(API_CAMERA, 9)
+            params = {"api": API_CAMERA, "method": "GetSnapshot", "version": version, "id": camera_id, "cameraId": camera_id, "_sid": sid}
+            async with self._session.get(
+                f"{self._base}/{path}", params=_clean(params), timeout=aiohttp.ClientTimeout(total=20)
+            ) as resp:
+                resp.raise_for_status()
+                if _is_json(resp):
+                    data = await resp.json(content_type=None)
+                    code = data.get("error", {}).get("code")
+                    if code in SESSION_ERRORS and attempt == 0:
+                        self._sid = None
+                        continue
+                    raise SurveillanceStationError(f"GetSnapshot returned error code {code}")
+                return await resp.read()
+        raise SurveillanceStationError("GetSnapshot failed")
+
+    # --------------------------------------------------------------- recordings
+    def _recording_api(self) -> str:
+        return API_RECORDING if self.has_api(API_RECORDING) else API_EVENT_LEGACY
+
+    async def list_recordings_raw(
+        self, camera_id: int, from_ts: float, to_ts: float, limit: int = 100
+    ) -> dict[str, Any]:
+        """Raw recording list. Event.List returns start and stop time, Recording.List not always."""
+        api = API_EVENT_LEGACY if self.has_api(API_EVENT_LEGACY) else API_RECORDING
+        return await self.request(
+            api,
+            "List",
+            5 if api == API_EVENT_LEGACY else 6,
+            offset=0,
+            limit=limit,
+            cameraIds=str(camera_id),
+            fromTime=int(from_ts),
+            toTime=int(to_ts),
+        )
+
+    async def list_recordings(
+        self, camera_id: int, from_ts: float, to_ts: float, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        data = await self.list_recordings_raw(camera_id, from_ts, to_ts, limit)
+        raw = data.get("recordings") or data.get("events") or []
+        recs = [normalize_recording(r) for r in raw]
+        # Some versions ignore the camera filter; filter here as well.
+        return [r for r in recs if r["camera_id"] in (None, camera_id, str(camera_id))]
+
+    async def find_recording(self, camera_id: int, ts: float) -> dict[str, Any] | None:
+        """Find the recording that contains ts (the latest one starting before ts)."""
+        key = (camera_id, int(ts // 600))
+        cached = self._find_cache.get(key)
+        if cached and time.monotonic() - cached[0] < 30:
+            recs = cached[1]
+        else:
+            recs = await self.list_recordings(camera_id, ts - 7200, ts + 600, limit=50)
+            if len(self._find_cache) > 200:
+                self._find_cache.clear()
+            self._find_cache[key] = (time.monotonic(), recs)
+        best: dict[str, Any] | None = None
+        for rec in recs:
+            if rec["start"] <= ts + 2 and (rec["stop"] == 0 or rec["stop"] >= ts - 2):
+                if best is None or rec["start"] > best["start"]:
+                    best = rec
+        return best
+
+    def _download_params(self, rec: dict[str, Any], offset_ms: int, play_ms: int, sid: str) -> tuple[str, dict[str, Any]]:
+        api = self._recording_api()
+        path, version = self._api(api, 6)
+        params = {
+            "api": api,
+            "method": "Download",
+            "version": version,
+            "id": rec["id"],
+            "mountId": rec.get("mount_id"),
+            "offsetTimeMs": max(0, int(offset_ms)),
+            "playTimeMs": max(1000, int(play_ms)),
+            "_sid": sid,
+        }
+        return path, params
+
+    async def recording_url(self, rec: dict[str, Any], offset_ms: int, play_ms: int) -> str:
+        """Direct URL (with sid) for ffmpeg."""
+        sid = await self._ensure_login()
+        path, params = self._download_params(rec, offset_ms, play_ms, sid)
+        return f"{self._base}/{path}?{urlencode(_clean(params))}"
+
+    async def download_recording(
+        self, rec: dict[str, Any], offset_ms: int, play_ms: int, dest: Path
+    ) -> None:
+        """Download (part of) a recording as mp4 to dest."""
+        loop = asyncio.get_running_loop()
+        for attempt in range(2):
+            sid = await self._ensure_login()
+            path, params = self._download_params(rec, offset_ms, play_ms, sid)
+            async with self._session.get(
+                f"{self._base}/{path}", params=_clean(params), timeout=aiohttp.ClientTimeout(total=300)
+            ) as resp:
+                resp.raise_for_status()
+                if _is_json(resp):
+                    data = await resp.json(content_type=None)
+                    code = data.get("error", {}).get("code")
+                    if code in SESSION_ERRORS and attempt == 0:
+                        self._sid = None
+                        continue
+                    raise SurveillanceStationError(f"Download returned error code {code}")
+                tmp = dest.with_suffix(".part")
+                await loop.run_in_executor(None, lambda: dest.parent.mkdir(parents=True, exist_ok=True))
+                handle = await loop.run_in_executor(None, open, tmp, "wb")
+                size = 0
+                try:
+                    async for chunk in resp.content.iter_chunked(256 * 1024):
+                        size += len(chunk)
+                        await loop.run_in_executor(None, handle.write, chunk)
+                finally:
+                    await loop.run_in_executor(None, handle.close)
+                if size < 1024:
+                    await loop.run_in_executor(None, _silent_unlink, tmp)
+                    raise SurveillanceStationError("Empty clip received (recording not available yet?)")
+                await loop.run_in_executor(None, os.replace, tmp, dest)
+                return
+        raise SurveillanceStationError("Download failed")
+
+
+def _clean(params: dict[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, val in params.items():
+        if val is None:
+            continue
+        if isinstance(val, bool):
+            out[key] = "true" if val else "false"
+        else:
+            out[key] = str(val)
+    return out
+
+
+def _is_json(resp: aiohttp.ClientResponse) -> bool:
+    ctype = resp.headers.get("Content-Type", "").lower()
+    return "json" in ctype or ctype.startswith("text/")
+
+
+def _silent_unlink(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass

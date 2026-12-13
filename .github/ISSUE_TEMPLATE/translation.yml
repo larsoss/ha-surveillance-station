@@ -1,0 +1,15 @@
+name: Translation
+description: Offer or request a translation
+labels: [translation]
+body:
+  - type: input
+    id: lang
+    attributes:
+      label: Language code (for example de, fr, es)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Pull requests are welcome, see CONTRIBUTING.md.

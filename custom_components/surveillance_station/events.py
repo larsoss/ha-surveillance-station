@@ -1,0 +1,572 @@
+"""Events, thumbnails and clips."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
+import logging
+import os
+from pathlib import Path
+import tempfile
+import time
+from typing import Any
+
+from homeassistant.components.ffmpeg import get_ffmpeg_manager
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .api import SurveillanceStationApi, SurveillanceStationError
+from .const import (
+    CLIP_CACHE_MAX_AGE,
+    CLIP_CACHE_MAX_FILES,
+    CONF_CAMERAS,
+    CONF_POST_ROLL,
+    CONF_PRE_ROLL,
+    CONF_SS_EVENTS,
+    CONF_TRIGGERS,
+    CONTINUOUS_MODES,
+    DEFAULT_POST_ROLL,
+    DEFAULT_PRE_ROLL,
+    DOMAIN,
+    EVENT_NAME,
+    KEEP_DAYS,
+    MAX_CLIP_SECONDS,
+    MAX_EVENT_SECONDS,
+    MAX_EVENTS_PER_CAMERA,
+    MERGE_GAP,
+    SIGNAL_UPDATED,
+    SS_POLL_SECONDS,
+    URL_BASE,
+)
+
+_LOGGER = logging.getLogger(__name__)
+STORAGE_VERSION = 1
+
+
+class ClipNotAvailable(Exception):
+    """No clip available (yet) for this event."""
+
+
+@dataclass
+class SSEvent:
+    """A single camera event."""
+
+    id: str
+    camera_id: int
+    start: float
+    end: float | None = None
+    types: list[str] = field(default_factory=list)
+    source: str = "ha"  # "ha" = HA sensors, "ss" = Surveillance Station recording
+    rec_id: Any = None
+    thumb: bool = False
+
+    @property
+    def active(self) -> bool:
+        return self.end is None
+
+    @property
+    def duration(self) -> int | None:
+        if self.end is None:
+            return None
+        return max(0, round(self.end - self.start))
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SSEvent:
+        return cls(
+            id=data["id"],
+            camera_id=int(data["camera_id"]),
+            start=float(data["start"]),
+            end=None if data.get("end") is None else float(data["end"]),
+            types=list(data.get("types", [])),
+            source=data.get("source", "ha"),
+            rec_id=data.get("rec_id"),
+            thumb=bool(data.get("thumb", False)),
+        )
+
+
+def _iso(ts: float | None) -> str | None:
+    if ts is None:
+        return None
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts)).isoformat()
+
+
+class ThumbStore:
+    """Small JPEG thumbnails per event in /config/surveillance_station/thumbs."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self._hass = hass
+        self._entry_id = entry_id
+        self._dir = Path(hass.config.path(DOMAIN, "thumbs"))
+
+    def path(self, event: SSEvent) -> Path:
+        return self._dir / f"{self._entry_id}_{event.id}.jpg"
+
+    async def async_save(self, event: SSEvent, data: bytes) -> None:
+        path = self.path(event)
+
+        def _write() -> None:
+            self._dir.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+
+        await self._hass.async_add_executor_job(_write)
+
+    async def async_read(self, event: SSEvent) -> bytes | None:
+        path = self.path(event)
+
+        def _read() -> bytes | None:
+            try:
+                return path.read_bytes()
+            except OSError:
+                return None
+
+        return await self._hass.async_add_executor_job(_read)
+
+    async def async_prune(self, keep_ids: set[str]) -> None:
+        prefix = f"{self._entry_id}_"
+
+        def _prune() -> None:
+            if not self._dir.exists():
+                return
+            for file in self._dir.glob(f"{prefix}*.jpg"):
+                if file.stem[len(prefix):] not in keep_ids:
+                    try:
+                        file.unlink()
+                    except OSError:
+                        pass
+
+        await self._hass.async_add_executor_job(_prune)
+
+
+class ClipCache:
+    """Temporary clip cache in /tmp: needed for seeking/Range requests (iOS), not an archive."""
+
+    def __init__(self, hass: HomeAssistant, api: SurveillanceStationApi, entry_id: str) -> None:
+        self._hass = hass
+        self._api = api
+        self._dir = Path(tempfile.gettempdir()) / DOMAIN / entry_id
+        self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    async def async_get(self, camera_id: int, start: float, end: float, final: bool) -> Path:
+        key = f"{camera_id}_{int(start)}_{int(end)}.mp4"
+        path = self._dir / key
+        async with self._locks[key]:
+            if final and await self._hass.async_add_executor_job(_touch_if_exists, path):
+                return path
+            await self.async_prune()
+            rec = await self._api.find_recording(camera_id, start)
+            if rec is None:
+                raise ClipNotAvailable("No recording found around this time")
+            offset_ms = int(max(0.0, start - rec["start"]) * 1000)
+            play_ms = int(max(1.0, end - start) * 1000)
+            try:
+                await self._api.download_recording(rec, offset_ms, play_ms, path)
+            except SurveillanceStationError as err:
+                raise ClipNotAvailable(str(err)) from err
+        return path
+
+    async def async_prune(self) -> None:
+        def _prune() -> None:
+            if not self._dir.exists():
+                return
+            files = sorted(self._dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+            now = time.time()
+            for idx, file in enumerate(files):
+                if idx >= CLIP_CACHE_MAX_FILES or now - file.stat().st_mtime > CLIP_CACHE_MAX_AGE:
+                    try:
+                        file.unlink()
+                    except OSError:
+                        pass
+            for part in self._dir.glob("*.part"):
+                if now - part.stat().st_mtime > 600:
+                    try:
+                        part.unlink()
+                    except OSError:
+                        pass
+
+        await self._hass.async_add_executor_job(_prune)
+
+    async def async_clear(self) -> None:
+        def _clear() -> None:
+            if not self._dir.exists():
+                return
+            for file in self._dir.iterdir():
+                try:
+                    file.unlink()
+                except OSError:
+                    pass
+
+        await self._hass.async_add_executor_job(_clear)
+
+
+def _touch_if_exists(path: Path) -> bool:
+    if path.exists():
+        os.utime(path, None)
+        return True
+    return False
+
+
+class EventManager:
+    """Keeps track of the events per camera."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        api: SurveillanceStationApi,
+        cameras: dict[int, dict[str, Any]],
+    ) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.api = api
+        self.cameras = cameras
+        self.events: dict[int, list[SSEvent]] = {cid: [] for cid in cameras}
+        self.thumbs = ThumbStore(hass, entry.entry_id)
+        self.clips = ClipCache(hass, api, entry.entry_id)
+        self._active: dict[int, SSEvent | None] = {cid: None for cid in cameras}
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        self._unsubs: list[Any] = []
+
+    # ------------------------------------------------------------ options
+    def camera_options(self, camera_id: int) -> dict[str, Any]:
+        cams = self.entry.options.get(CONF_CAMERAS, {})
+        return cams.get(str(camera_id), {})
+
+    def pre_roll(self, camera_id: int) -> int:
+        return int(self.camera_options(camera_id).get(CONF_PRE_ROLL, DEFAULT_PRE_ROLL))
+
+    def post_roll(self, camera_id: int) -> int:
+        return int(self.camera_options(camera_id).get(CONF_POST_ROLL, DEFAULT_POST_ROLL))
+
+    # ------------------------------------------------------------ lifecycle
+    async def async_start(self) -> None:
+        stored = await self._store.async_load() or {}
+        for cid_str, items in stored.get("events", {}).items():
+            cid = int(cid_str)
+            if cid not in self.events:
+                continue
+            evs = []
+            for item in items:
+                try:
+                    ev = SSEvent.from_dict(item)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if ev.end is None:  # left open by a restart
+                    ev.end = ev.start + 10
+                evs.append(ev)
+            evs.sort(key=lambda e: e.start, reverse=True)
+            self.events[cid] = evs
+        await self._async_prune()
+
+        for cid in self.cameras:
+            triggers = self.camera_options(cid).get(CONF_TRIGGERS, [])
+            if triggers:
+                self._unsubs.append(
+                    async_track_state_change_event(
+                        self.hass, triggers, self._make_listener(cid, list(triggers))
+                    )
+                )
+
+        self._unsubs.append(
+            async_track_time_interval(self.hass, self._async_watchdog, timedelta(seconds=60))
+        )
+        self._unsubs.append(
+            async_track_time_interval(self.hass, self._async_daily, timedelta(hours=6))
+        )
+        if any(self.camera_options(cid).get(CONF_SS_EVENTS) for cid in self.cameras):
+            self._unsubs.append(
+                async_track_time_interval(
+                    self.hass, self._async_poll_ss, timedelta(seconds=SS_POLL_SECONDS)
+                )
+            )
+            self.entry.async_create_background_task(
+                self.hass, self._async_poll_ss(), f"{DOMAIN}_initial_poll"
+            )
+
+    async def async_stop(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        for cid, act in self._active.items():
+            if act is not None:
+                act.end = dt_util.utcnow().timestamp()
+                self._active[cid] = None
+        await self._store.async_save(self._data_to_save())
+        await self.clips.async_clear()
+
+    # ------------------------------------------------------------ queries
+    def latest(self, camera_id: int) -> SSEvent | None:
+        evs = self.events.get(camera_id) or []
+        return evs[0] if evs else None
+
+    def get(self, camera_id: int, event_id: str) -> SSEvent | None:
+        for ev in self.events.get(camera_id, []):
+            if ev.id == event_id:
+                return ev
+        return None
+
+    def clip_window(self, event: SSEvent) -> tuple[float, float, bool]:
+        """(start, end, final) of the clip."""
+        now = dt_util.utcnow().timestamp()
+        if event.source == "ss":
+            start = event.start
+            end = event.end or now
+        else:
+            start = event.start - self.pre_roll(event.camera_id)
+            end = (event.end or now) + self.post_roll(event.camera_id)
+        end = min(end, start + MAX_CLIP_SECONDS, now - 1)
+        final = event.end is not None and end < now - 5
+        return start, max(end, start + 1), final
+
+    def event_attributes(self, event: SSEvent) -> dict[str, Any]:
+        base = f"{URL_BASE}/{{}}/{self.entry.entry_id}/{event.camera_id}/{event.id}"
+        return {
+            "id": event.id,
+            "start": _iso(event.start),
+            "end": _iso(event.end),
+            "duration": event.duration,
+            "types": event.types,
+            "source": event.source,
+            "active": event.active,
+            "thumb": event.thumb,
+            "clip": base.format("clip") + ".mp4",
+            "thumbnail": base.format("thumb") + ".jpg",
+        }
+
+    # ------------------------------------------------------------ HA triggers
+    def _make_listener(self, camera_id: int, triggers: list[str]):
+        @callback
+        def _listener(event: Event[EventStateChangedData]) -> None:
+            new: State | None = event.data["new_state"]
+            old: State | None = event.data["old_state"]
+            if new is None or old is None:
+                return
+            if new.state == STATE_ON and old.state == STATE_OFF:
+                self._on_trigger(camera_id, new)
+            elif old.state == STATE_ON and new.state != STATE_ON:
+                if not any(self.hass.states.is_state(t, STATE_ON) for t in triggers):
+                    self._finish(camera_id)
+
+        return _listener
+
+    def _label(self, camera_id: int, state: State) -> str:
+        name = state.name or state.entity_id
+        cam_name = self.cameras[camera_id]["name"]
+        if name.lower().startswith(cam_name.lower()):
+            name = name[len(cam_name):].strip(" -·:") or name
+        return name[:1].upper() + name[1:]
+
+    @callback
+    def _on_trigger(self, camera_id: int, state: State) -> None:
+        now = dt_util.utcnow().timestamp()
+        act = self._active.get(camera_id)
+        if act is None:
+            last = self.latest(camera_id)
+            if last and last.source == "ha" and last.end and now - last.end <= MERGE_GAP:
+                last.end = None
+                act = last
+            else:
+                act = SSEvent(id=f"{camera_id}_{int(now)}", camera_id=camera_id, start=now)
+                self.events[camera_id].insert(0, act)
+                del self.events[camera_id][MAX_EVENTS_PER_CAMERA:]
+                self.entry.async_create_background_task(
+                    self.hass, self._async_capture_thumb(act), f"{DOMAIN}_thumb_{act.id}"
+                )
+                self._fire(act, "start")
+            self._active[camera_id] = act
+        label = self._label(camera_id, state)
+        if label not in act.types:
+            act.types.append(label)
+        self._changed(camera_id)
+
+    @callback
+    def _finish(self, camera_id: int) -> None:
+        act = self._active.get(camera_id)
+        if act is None:
+            return
+        act.end = dt_util.utcnow().timestamp()
+        self._active[camera_id] = None
+        self._changed(camera_id)
+
+        @callback
+        def _fire_end(_now: datetime) -> None:
+            # only if the event was not reopened
+            if act.end is not None and self._active.get(camera_id) is not act:
+                self._fire(act, "end")
+
+        async_call_later(self.hass, MERGE_GAP + 1, _fire_end)
+
+    async def _async_capture_thumb(self, event: SSEvent) -> None:
+        try:
+            data = await self.api.snapshot(event.camera_id)
+        except (SurveillanceStationError, OSError, asyncio.TimeoutError) as err:
+            _LOGGER.debug("Snapshot voor %s mislukt: %s", event.id, err)
+            return
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Snapshot voor %s mislukt: %s", event.id, err)
+            return
+        if not data:
+            return
+        await self.thumbs.async_save(event, data)
+        event.thumb = True
+        self._changed(event.camera_id)
+
+    async def async_thumbnail(self, event: SSEvent) -> bytes | None:
+        """Thumbnail; without a stored one, grab a frame from the recording with ffmpeg."""
+        data = await self.thumbs.async_read(event)
+        if data:
+            return data
+        if event.active:
+            return None
+        try:
+            rec = await self.api.find_recording(event.camera_id, event.start + 1)
+            if rec is None:
+                return None
+            offset = int(max(0.0, event.start + 1 - rec["start"]) * 1000)
+            url = await self.api.recording_url(rec, offset, 3000)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Thumbnail-opname voor %s niet gevonden: %s", event.id, err)
+            return None
+        data = await _ffmpeg_frame(self.hass, url)
+        if data:
+            await self.thumbs.async_save(event, data)
+            event.thumb = True
+            self._changed(event.camera_id)
+        return data
+
+    # ------------------------------------------------------------ SS recordings
+    async def _async_poll_ss(self, _now: datetime | None = None) -> None:
+        now = dt_util.utcnow().timestamp()
+        for cid in self.cameras:
+            if not self.camera_options(cid).get(CONF_SS_EVENTS):
+                continue
+            try:
+                recs = await self.api.list_recordings(cid, now - 86400, now, limit=100)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Opnames ophalen voor camera %s mislukt: %s", cid, err)
+                continue
+            known = {ev.rec_id for ev in self.events[cid] if ev.source == "ss"}
+            added = False
+            for rec in recs:
+                if rec["id"] in known or not rec["stop"]:
+                    continue
+                if rec.get("mode") in CONTINUOUS_MODES or rec.get("reason") in CONTINUOUS_MODES:
+                    continue
+                ev = SSEvent(
+                    id=f"{cid}_ss{rec['id']}",
+                    camera_id=cid,
+                    start=rec["start"],
+                    end=rec["stop"],
+                    types=["Recording"],
+                    source="ss",
+                    rec_id=rec["id"],
+                )
+                self.events[cid].append(ev)
+                added = True
+            if added:
+                self.events[cid].sort(key=lambda e: e.start, reverse=True)
+                del self.events[cid][MAX_EVENTS_PER_CAMERA:]
+                self._changed(cid)
+
+    # ------------------------------------------------------------ maintenance
+    async def _async_watchdog(self, _now: datetime) -> None:
+        now = dt_util.utcnow().timestamp()
+        for cid, act in list(self._active.items()):
+            if act is not None and now - act.start > MAX_EVENT_SECONDS:
+                self._finish(cid)
+        await self.clips.async_prune()
+
+    async def _async_daily(self, _now: datetime) -> None:
+        await self._async_prune()
+        for cid in self.cameras:
+            self._changed(cid)
+
+    async def _async_prune(self) -> None:
+        cutoff = dt_util.utcnow().timestamp() - KEEP_DAYS * 86400
+        keep: set[str] = set()
+        for cid, evs in self.events.items():
+            self.events[cid] = [e for e in evs if e.start >= cutoff][:MAX_EVENTS_PER_CAMERA]
+            keep.update(e.id for e in self.events[cid])
+        await self.thumbs.async_prune(keep)
+
+    # ------------------------------------------------------------ helpers
+    def _fire(self, event: SSEvent, phase: str) -> None:
+        self.hass.bus.async_fire(
+            EVENT_NAME,
+            {
+                "phase": phase,
+                "camera_id": event.camera_id,
+                "camera": self.cameras[event.camera_id]["name"],
+                "event_id": event.id,
+                "start": _iso(event.start),
+                "end": _iso(event.end),
+                "types": event.types,
+                **{k: v for k, v in self.event_attributes(event).items() if k in ("clip", "thumbnail")},
+            },
+        )
+
+    @callback
+    def _changed(self, camera_id: int) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_UPDATED.format(self.entry.entry_id), camera_id)
+        self._store.async_delay_save(self._data_to_save, 5)
+
+    def _data_to_save(self) -> dict[str, Any]:
+        return {
+            "events": {
+                str(cid): [e.to_dict() for e in evs] for cid, evs in self.events.items()
+            }
+        }
+
+
+async def _ffmpeg_frame(hass: HomeAssistant, url: str) -> bytes | None:
+    """Grab a single frame from an (http) video source."""
+    binary = get_ffmpeg_manager(hass).binary
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            binary,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            url,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=960:-2",
+            "-f",
+            "image2",
+            "-c:v",
+            "mjpeg",
+            "pipe:1",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as err:
+        _LOGGER.debug("ffmpeg starten mislukt: %s", err)
+        return None
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
+    except asyncio.TimeoutError as err:
+        proc.kill()
+        await proc.wait()
+        _LOGGER.debug("ffmpeg-frame mislukt: %s", err)
+        return None
+    if proc.returncode != 0 or not stdout:
+        _LOGGER.debug("ffmpeg-frame mislukt: %s", stderr.decode(errors="ignore")[-300:])
+        return None
+    return stdout

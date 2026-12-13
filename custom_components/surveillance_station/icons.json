@@ -1,0 +1,25 @@
+{
+  "entity": {
+    "sensor": {
+      "laatste_gebeurtenis": {
+        "default": "mdi:cctv"
+      },
+      "gebeurtenissen_vandaag": {
+        "default": "mdi:counter"
+      }
+    },
+    "image": {
+      "laatste_gebeurtenis_beeld": {
+        "default": "mdi:image"
+      }
+    }
+  },
+  "services": {
+    "list_recordings": {
+      "service": "mdi:format-list-bulleted"
+    },
+    "api_call": {
+      "service": "mdi:api"
+    }
+  }
+}

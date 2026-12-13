@@ -1,0 +1,17 @@
+# Send a notification with a thumbnail when an event starts
+alias: Surveillance Station - notify on front door event
+mode: queued
+max: 5
+triggers:
+  - trigger: event
+    event_type: surveillance_station_event
+    event_data:
+      camera: Front door
+      phase: start
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: Front door
+      message: "{{ trigger.event.data.types | join(', ') }} at the front door"
+      data:
+        image: "{{ trigger.event.data.thumbnail }}"

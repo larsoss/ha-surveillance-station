@@ -1,0 +1,120 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Surveillance Station",
+        "description": "Gebruik bij voorkeur een apart DSM-account met alleen Surveillance Station-rechten (live bekijken en afspelen/downloaden) en zonder tweestapsverificatie.",
+        "data": {
+          "host": "Host of IP-adres van de NAS",
+          "port": "Poort",
+          "ssl": "HTTPS gebruiken",
+          "verify_ssl": "SSL-certificaat controleren",
+          "username": "Gebruikersnaam",
+          "password": "Wachtwoord"
+        },
+        "data_description": {
+          "port": "5001 voor HTTPS, 5000 voor HTTP.",
+          "verify_ssl": "Uitzetten bij het standaard zelfondertekende DSM-certificaat."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen",
+        "description": "De inloggegevens voor Surveillance Station werken niet meer.",
+        "data": {
+          "username": "Gebruikersnaam",
+          "password": "Wachtwoord"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan de NAS niet bereiken.",
+      "invalid_auth": "Inloggen mislukt (gebruiker, wachtwoord, tweestapsverificatie of rechten).",
+      "no_surveillance": "Surveillance Station antwoordt niet of het account heeft geen rechten."
+    },
+    "abort": {
+      "already_configured": "Deze NAS is al gekoppeld.",
+      "reauth_successful": "Opnieuw ingelogd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Camera kiezen",
+        "description": "Kies de camera die je wilt instellen.",
+        "data": {
+          "camera": "Camera"
+        }
+      },
+      "camera": {
+        "title": "Gebeurtenissen voor {camera}",
+        "description": "Kies welke binaire sensoren in Home Assistant een gebeurtenis starten (bijvoorbeeld persoon-, bezoeker- of bewegingssensoren van de camera). Deze gebeurtenissen verschijnen als blauwe blokken op de tijdlijn; clips worden uit de opname van Surveillance Station geknipt, inclusief voorloop.",
+        "data": {
+          "triggers": "Trigger-sensoren",
+          "pre_roll": "Voorloop",
+          "post_roll": "Naloop",
+          "ss_events": "Ook gebeurtenisopnames van Surveillance Station tonen (experimenteel)"
+        },
+        "data_description": {
+          "pre_roll": "Aantal seconden vóór de gebeurtenis waarop de clip begint.",
+          "post_roll": "Aantal seconden na de gebeurtenis waarop de clip eindigt."
+        }
+      }
+    },
+    "abort": {
+      "not_loaded": "De integratie is niet geladen."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "laatste_gebeurtenis": {
+        "name": "Laatste gebeurtenis"
+      },
+      "gebeurtenissen_vandaag": {
+        "name": "Gebeurtenissen vandaag"
+      }
+    },
+    "image": {
+      "laatste_gebeurtenis_beeld": {
+        "name": "Laatste gebeurtenis"
+      }
+    }
+  },
+  "services": {
+    "list_recordings": {
+      "name": "Opnames tonen",
+      "description": "Geeft de ruwe opnamelijst van Surveillance Station terug (voor probleemoplossing).",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Naam of ID van de camera."
+        },
+        "hours": {
+          "name": "Uren terug",
+          "description": "Hoe ver terug zoeken."
+        }
+      }
+    },
+    "api_call": {
+      "name": "API aanroepen (debug)",
+      "description": "Alleen-lezen aanroep van een Surveillance Station-API (alleen List/Get/Query/...-methodes).",
+      "fields": {
+        "api": {
+          "name": "API",
+          "description": "Bijvoorbeeld SYNO.SurveillanceStation.Event."
+        },
+        "method": {
+          "name": "Methode",
+          "description": "Bijvoorbeeld List."
+        },
+        "version": {
+          "name": "Versie",
+          "description": "API-versie."
+        },
+        "params": {
+          "name": "Parameters",
+          "description": "Extra parameters voor de aanvraag."
+        }
+      }
+    }
+  }
+}

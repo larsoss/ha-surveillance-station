@@ -1,0 +1,25 @@
+{
+  "domain": "surveillance_station",
+  "name": "Surveillance Station",
+  "after_dependencies": [
+    "media_source",
+    "recorder"
+  ],
+  "codeowners": [
+    "@larsoss"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "diagnostics",
+    "ffmpeg",
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/larsoss/ha-surveillance-station",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/larsoss/ha-surveillance-station/issues",
+  "requirements": [],
+  "version": "0.3.0"
+}

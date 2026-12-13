@@ -1,0 +1,10 @@
+# Live view + DS cam style timeline for one camera
+type: custom:surveillance-station-card
+entity: sensor.front_door_last_event      # the "Last event" sensor of this integration
+live_entity: camera.front_door            # any camera entity for the live view (optional)
+title: Front door
+zoom: 7200            # visible timeline span in seconds (5 min - 24 h)
+chunk: 60             # seconds of recording fetched per piece
+muted: false
+transparent: false    # no card background, border or shadow
+aspect_ratio: 4 / 3

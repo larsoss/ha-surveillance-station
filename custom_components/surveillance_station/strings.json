@@ -1,0 +1,120 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Surveillance Station",
+        "description": "Preferably use a dedicated DSM account with Surveillance Station access only (live view and playback/download) and without 2-step verification.",
+        "data": {
+          "host": "NAS host or IP address",
+          "port": "Port",
+          "ssl": "Use HTTPS",
+          "verify_ssl": "Verify SSL certificate",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "port": "5001 for HTTPS, 5000 for HTTP.",
+          "verify_ssl": "Turn off for the default self-signed DSM certificate."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate",
+        "description": "The Surveillance Station credentials no longer work.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the NAS.",
+      "invalid_auth": "Login failed (username, password, 2-step verification or permissions).",
+      "no_surveillance": "Surveillance Station does not respond or the account lacks permissions."
+    },
+    "abort": {
+      "already_configured": "This NAS is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose camera",
+        "description": "Choose the camera you want to configure.",
+        "data": {
+          "camera": "Camera"
+        }
+      },
+      "camera": {
+        "title": "Events for {camera}",
+        "description": "Choose which Home Assistant binary sensors start an event (for example person, visitor or motion sensors of the camera). These events show up as blue blocks on the timeline; clips are cut from the Surveillance Station recording, including pre-roll.",
+        "data": {
+          "triggers": "Trigger sensors",
+          "pre_roll": "Pre-roll",
+          "post_roll": "Post-roll",
+          "ss_events": "Also show Surveillance Station event recordings (experimental)"
+        },
+        "data_description": {
+          "pre_roll": "Seconds before the event that the clip starts.",
+          "post_roll": "Seconds after the event that the clip ends."
+        }
+      }
+    },
+    "abort": {
+      "not_loaded": "The integration is not loaded."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "laatste_gebeurtenis": {
+        "name": "Last event"
+      },
+      "gebeurtenissen_vandaag": {
+        "name": "Events today"
+      }
+    },
+    "image": {
+      "laatste_gebeurtenis_beeld": {
+        "name": "Last event"
+      }
+    }
+  },
+  "services": {
+    "list_recordings": {
+      "name": "List recordings",
+      "description": "Returns the raw recording list from Surveillance Station (for troubleshooting).",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Camera name or ID."
+        },
+        "hours": {
+          "name": "Hours back",
+          "description": "How far back to look."
+        }
+      }
+    },
+    "api_call": {
+      "name": "Call API (debug)",
+      "description": "Read-only call to a Surveillance Station API (List/Get/Query/... methods only).",
+      "fields": {
+        "api": {
+          "name": "API",
+          "description": "For example SYNO.SurveillanceStation.Event."
+        },
+        "method": {
+          "name": "Method",
+          "description": "For example List."
+        },
+        "version": {
+          "name": "Version",
+          "description": "API version."
+        },
+        "params": {
+          "name": "Parameters",
+          "description": "Extra request parameters."
+        }
+      }
+    }
+  }
+}

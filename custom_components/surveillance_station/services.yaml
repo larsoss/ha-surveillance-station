@@ -1,0 +1,36 @@
+list_recordings:
+  fields:
+    camera:
+      required: true
+      example: Deurbel
+      selector:
+        text:
+    hours:
+      default: 2
+      selector:
+        number:
+          min: 0.1
+          max: 168
+          step: 0.5
+          unit_of_measurement: h
+api_call:
+  fields:
+    api:
+      required: true
+      example: SYNO.SurveillanceStation.Alert
+      selector:
+        text:
+    method:
+      required: true
+      example: List
+      selector:
+        text:
+    version:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 10
+    params:
+      selector:
+        object:

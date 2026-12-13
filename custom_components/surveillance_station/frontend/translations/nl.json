@@ -1,0 +1,21 @@
+{
+  "title": "Camera",
+  "loading": "Laden…",
+  "entity_missing": "Entiteit niet gevonden",
+  "choose_time": "Kies een tijdstip op de tijdlijn",
+  "play_pause": "Afspelen/pauzeren",
+  "speed": "Snelheid",
+  "zoom_in": "Inzoomen",
+  "zoom_out": "Uitzoomen",
+  "live": "LIVE",
+  "last_event": "Laatste gebeurtenis",
+  "next_event": "Volgende gebeurtenis",
+  "back_10": "10 s terug",
+  "forward_10": "10 s vooruit",
+  "timeline_failed": "Tijdlijn laden mislukt",
+  "sign_failed": "Kon het afspeeladres niet ondertekenen",
+  "fetching": "Opname ophalen…",
+  "no_recording": "Geen opname op dit tijdstip",
+  "not_found": "{entity} niet gevonden",
+  "days": ["zo", "ma", "di", "wo", "do", "vr", "za"]
+}
