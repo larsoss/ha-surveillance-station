@@ -5,7 +5,19 @@
 
 Browse your **Synology Surveillance Station** recordings in Home Assistant with a **DS cam style timeline**: a scrollable bar with recordings (grey) and events (blue). Drag to any moment and the recording plays from there, straight from your NAS.
 
+<p align="center">
+  <img src="docs/images/card-playback.png" alt="Surveillance Station card: playback with timeline" width="420">
+</p>
+
 Home Assistant does **not** record anything itself and does not store copies of your recordings. Clips are cut from the Surveillance Station recording when you play them.
+
+## Screenshots
+
+| Playback from the timeline | Live view (light theme) | 24 hour overview |
+|---|---|---|
+| <img src="docs/images/card-playback.png" width="260"> | <img src="docs/images/card-live-light.png" width="260"> | <img src="docs/images/card-timeline-24h.png" width="260"> |
+
+*The camera image in these screenshots is an illustration.*
 
 ## Features
 
