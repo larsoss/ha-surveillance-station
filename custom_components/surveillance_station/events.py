@@ -241,6 +241,7 @@ class EventManager:
         self._active: dict[int, SSEvent | None] = {cid: None for cid in cameras}
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list[Any] = []
+        self._pending_end: dict[int, Any] = {}
 
     # ------------------------------------------------------------ options
     def camera_options(self, camera_id: int) -> dict[str, Any]:
@@ -302,6 +303,9 @@ class EventManager:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        for cancel in self._pending_end.values():
+            cancel()
+        self._pending_end.clear()
         for cid, act in self._active.items():
             if act is not None:
                 act.end = dt_util.utcnow().timestamp()
@@ -405,11 +409,14 @@ class EventManager:
 
         @callback
         def _fire_end(_now: datetime) -> None:
+            self._pending_end.pop(camera_id, None)
             # only if the event was not reopened
             if act.end is not None and self._active.get(camera_id) is not act:
                 self._fire(act, "end")
 
-        async_call_later(self.hass, MERGE_GAP + 1, _fire_end)
+        if (previous := self._pending_end.pop(camera_id, None)) is not None:
+            previous()
+        self._pending_end[camera_id] = async_call_later(self.hass, MERGE_GAP + 1, _fire_end)
 
     async def _async_capture_thumb(self, event: SSEvent) -> None:
         try:
