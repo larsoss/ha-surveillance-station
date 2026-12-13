@@ -7,6 +7,8 @@
   "speed": "Snelheid",
   "zoom_in": "Inzoomen",
   "zoom_out": "Uitzoomen",
+  "fullscreen": "Volledig scherm",
+  "exit_fullscreen": "Volledig scherm sluiten",
   "live": "LIVE",
   "last_event": "Laatste gebeurtenis",
   "next_event": "Volgende gebeurtenis",
@@ -17,5 +19,13 @@
   "fetching": "Opname ophalen…",
   "no_recording": "Geen opname op dit tijdstip",
   "not_found": "{entity} niet gevonden",
-  "days": ["zo", "ma", "di", "wo", "do", "vr", "za"]
+  "days": [
+    "zo",
+    "ma",
+    "di",
+    "wo",
+    "do",
+    "vr",
+    "za"
+  ]
 }

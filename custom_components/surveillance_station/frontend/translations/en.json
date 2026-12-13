@@ -7,6 +7,8 @@
   "speed": "Speed",
   "zoom_in": "Zoom in",
   "zoom_out": "Zoom out",
+  "fullscreen": "Full screen",
+  "exit_fullscreen": "Exit full screen",
   "live": "LIVE",
   "last_event": "Last event",
   "next_event": "Next event",

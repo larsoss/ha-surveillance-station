@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.3.2";
+const SS_CARD_VERSION = "0.3.3";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -10,6 +10,8 @@ const SS_EN = {
   speed: "Speed",
   zoom_in: "Zoom in",
   zoom_out: "Zoom out",
+  fullscreen: "Full screen",
+  exit_fullscreen: "Exit full screen",
   live: "LIVE",
   last_event: "Last event",
   next_event: "Next event",
@@ -67,6 +69,8 @@ const ICONS = {
   fwd: "M11.5 3a9 9 0 1 0 8.95 10h-2.02a7 7 0 1 1-1.48-5.14L14.5 10.3H21V3.8l-2.62 2.62A8.97 8.97 0 0 0 11.5 3z",
   plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
   minus: "M19 13H5v-2h14v2z",
+  fullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
+  exitFullscreen: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
 };
 const svg = (p) => `<svg viewBox="0 0 24 24"><path d="${p}"/></svg>`;
 
@@ -141,6 +145,9 @@ class SurveillanceStationCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._onFsChange = this._onFsChange || (() => this._updateFsButton());
+    document.addEventListener("fullscreenchange", this._onFsChange);
+    document.addEventListener("webkitfullscreenchange", this._onFsChange);
     this._timer = setInterval(() => this._tick(), 1000);
     this._tailTimer = setInterval(() => this._refreshTail(), 30000);
     this._ro = new ResizeObserver(() => this._draw());
@@ -148,6 +155,10 @@ class SurveillanceStationCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._onFsChange) {
+      document.removeEventListener("fullscreenchange", this._onFsChange);
+      document.removeEventListener("webkitfullscreenchange", this._onFsChange);
+    }
     clearInterval(this._timer);
     clearInterval(this._tailTimer);
     if (this._ro) this._ro.disconnect();
@@ -184,6 +195,11 @@ class SurveillanceStationCard extends HTMLElement {
         .sub{font-size:12px;color:var(--secondary-text-color);}
         .stage{position:relative;aspect-ratio:${c.aspect_ratio};background:#000;margin:0 12px;border-radius:var(--ha-card-border-radius,16px);overflow:hidden;}
         .stage video,.stage img,.stage ha-camera-stream{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;}
+        .stage.pseudo-fs{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;aspect-ratio:auto;}
+        .stage:fullscreen{border-radius:0;aspect-ratio:auto;}
+        .fsbtn{position:absolute;top:8px;right:8px;z-index:3;width:36px;height:36px;border:none;border-radius:50%;cursor:pointer;
+          background:rgba(0,0,0,.5);color:#fff;display:flex;align-items:center;justify-content:center;}
+        .fsbtn svg{width:22px;height:22px;fill:currentColor;}
         .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#ccc;font-size:14px;}
         .badge{position:absolute;top:10px;left:10px;padding:3px 9px;border-radius:10px;font-size:12px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);z-index:2;}
         .badge.live{background:#e53935;}
@@ -217,6 +233,7 @@ class SurveillanceStationCard extends HTMLElement {
           <span class="sp"></span>
           <button class="btn zoomout" title="${ssEsc(T.zoom_out)}">${svg(ICONS.minus)}</button>
           <button class="btn zoomin" title="${ssEsc(T.zoom_in)}">${svg(ICONS.plus)}</button>
+          <button class="btn fs" title="${ssEsc(T.fullscreen)}">${svg(ICONS.fullscreen)}</button>
           <button class="btn live off" title="${ssEsc(T.live)}">${ssEsc(T.live)}</button>
         </div>
         <div class="tl"><div class="bubble"></div><canvas></canvas></div>
@@ -241,6 +258,8 @@ class SurveillanceStationCard extends HTMLElement {
     this._btnPlay.addEventListener("click", () => this._togglePlay());
     this._btnSpeed.addEventListener("click", () => this._cycleSpeed());
     this._btnLive.addEventListener("click", () => this._goLive());
+    $(".fs").addEventListener("click", () => this._toggleFullscreen());
+    this._stage.addEventListener("dblclick", () => this._toggleFullscreen());
     $(".zoomin").addEventListener("click", () => this._zoom(-1));
     $(".zoomout").addEventListener("click", () => this._zoom(1));
     $(".prev").addEventListener("click", () => this._jumpEvent(-1));
@@ -331,6 +350,7 @@ class SurveillanceStationCard extends HTMLElement {
   _setMsg(text) {
     this._stopVideo();
     this._stage.innerHTML = `<div class="msg">${ssEsc(text)}</div>`;
+    this._updateFsButton();
   }
 
   _stopVideo() {
@@ -371,6 +391,7 @@ class SurveillanceStationCard extends HTMLElement {
     this._btnPlay.innerHTML = svg(ICONS.pause);
     this._btnPlay.disabled = true;
     this._btnSpeed.disabled = true;
+    this._updateFsButton();
     this._draw();
   }
 
@@ -449,6 +470,70 @@ class SurveillanceStationCard extends HTMLElement {
     this._prefetched = false;
     this._stage.appendChild(video);
     this._video = video;
+    this._updateFsButton();
+  }
+
+  _isFullscreen() {
+    // inside shadow DOM, document.fullscreenElement is the card itself: ask the shadow root
+    const fsEl = this.shadowRoot.fullscreenElement || this.shadowRoot.webkitFullscreenElement;
+    return fsEl === this._stage || this._stage.classList.contains("pseudo-fs");
+  }
+
+  async _toggleFullscreen() {
+    const stage = this._stage;
+    if (this._isFullscreen()) {
+      if (stage.classList.contains("pseudo-fs")) stage.classList.remove("pseudo-fs");
+      else if (document.exitFullscreen) await document.exitFullscreen().catch(() => {});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } else {
+      const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+      let ok = false;
+      if (req) {
+        try {
+          // some webviews never settle the request: give up after 1.5 s
+          await Promise.race([
+            req.call(stage),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500)),
+          ]);
+          ok = this._isFullscreen();
+        } catch (e) { /* fall back below */ }
+      }
+      // iPhone: no element fullscreen. Use the native video player for recordings,
+      // otherwise let the video area fill the window.
+      if (!ok && this._mode === "playback" && this._video && this._video.webkitEnterFullscreen) {
+        this._video.webkitEnterFullscreen();
+        return;
+      }
+      if (!ok) stage.classList.add("pseudo-fs");
+    }
+    this._updateFsButton();
+  }
+
+  _updateFsButton() {
+    if (!this._stage) return;
+    const on = this._isFullscreen();
+    let btn = this._stage.querySelector(".fsbtn");
+    if (on && !btn) {
+      btn = document.createElement("button");
+      btn.className = "fsbtn";
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this._toggleFullscreen();
+      });
+      this._stage.appendChild(btn);
+    }
+    if (btn) {
+      if (!on) btn.remove();
+      else {
+        btn.title = this._t.exit_fullscreen;
+        btn.innerHTML = svg(ICONS.exitFullscreen);
+      }
+    }
+    const barBtn = this.shadowRoot.querySelector(".btn.fs");
+    if (barBtn) {
+      barBtn.innerHTML = svg(on ? ICONS.exitFullscreen : ICONS.fullscreen);
+      barBtn.title = on ? this._t.exit_fullscreen : this._t.fullscreen;
+    }
   }
 
   _togglePlay() {

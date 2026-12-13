@@ -14,6 +14,7 @@ Home Assistant does **not** record anything itself and does not store copies of 
   - scrollable, zoomable timeline (5 minutes to 24 hours) with recordings and events
   - drag or tap to play from any moment; pieces are chained automatically
   - *Last event* / *Next event*, 10 s back / forward, pause, 1x–8x speed, LIVE
+  - full screen button (or double-tap the video); on iPhone recordings open in the native player
   - loaded automatically, no dashboard resource needed
 - **Events from your own sensors**: pick binary sensors per camera (for example the person/visitor/pet sensors of a Reolink camera). Their history becomes the blue blocks on the timeline, so events from *before* you installed the integration show up as far back as your recorder goes.
 - **Entities per camera**
@@ -105,7 +106,7 @@ aspect_ratio: 4 / 3
 | `transparent` | `false` | No card background, border or shadow |
 | `aspect_ratio` | `4 / 3` | Aspect ratio of the video area |
 
-**Using the timeline**: drag the bar to scroll through time and release to play from the white line, or tap a spot. Use the mouse wheel or the + / − buttons to zoom.
+**Using the timeline**: drag the bar to scroll through time and release to play from the white line, or tap a spot. Use the mouse wheel or the + / − buttons to zoom. Use the full screen button or double-tap the video to view it full screen.
 
 ## Automations
 
