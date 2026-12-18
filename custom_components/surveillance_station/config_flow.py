@@ -35,7 +35,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .api import AuthError, SurveillanceStationApi, SurveillanceStationError
+from .api import AuthError, CannotConnect, SurveillanceStationApi, SurveillanceStationError
 from .const import (
     CONF_CAMERA,
     CONF_CAMERAS,
@@ -73,6 +73,8 @@ async def _validate(hass: HomeAssistant, data: Mapping[str, Any]) -> list[dict[s
 def _errors_for(err: Exception) -> str:
     if isinstance(err, AuthError):
         return "invalid_auth"
+    if isinstance(err, CannotConnect):
+        return "cannot_connect"
     if isinstance(err, SurveillanceStationError):
         return "no_surveillance"
     return "cannot_connect"

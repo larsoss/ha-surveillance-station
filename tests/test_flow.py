@@ -19,7 +19,9 @@ CALLS = []
 
 async def handler(method, url, data):
     q = {k: v for k, v in url.query.items()}
-    CALLS.append(q)
+    if isinstance(data, dict):
+        q.update({k: str(v) for k, v in data.items()})
+    CALLS.append({**q, "_http_method": method, "_url": str(url)})
     api, m = q.get("api"), q.get("method")
     def js(d): return AiohttpClientMockResponse(method, url, json=d)
     if api == "SYNO.API.Info":
@@ -52,6 +54,7 @@ DATA = {"host": "nas.local", "port": 5001, "ssl": True, "verify_ssl": False, "us
 def nas(aioclient_mock):
     aioclient_mock.get(f"{BASE}/query.cgi", side_effect=handler)
     aioclient_mock.get(f"{BASE}/entry.cgi", side_effect=handler)
+    aioclient_mock.post(f"{BASE}/entry.cgi", side_effect=handler)
     return aioclient_mock
 
 async def test_config_flow(hass: HomeAssistant, nas):
@@ -193,3 +196,88 @@ async def test_timeline(hass: HomeAssistant, nas, hass_client, hass_ws_client, t
     resp = await client.get(f"/api/surveillance_station/play/{entry.entry_id}/3/{int(NOW) + 100}_60.mp4")
     assert resp.status == 409
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_login_is_post_without_password_in_url(hass: HomeAssistant, nas):
+    """The password travels in a form body, never in the request URL."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    from custom_components.surveillance_station.api import SurveillanceStationApi
+
+    CALLS.clear()
+    api = SurveillanceStationApi(async_get_clientsession(hass), "nas.local", 5001, "ha", "geheim123", True)
+    await api.login()
+    logins = [c for c in CALLS if c.get("method") == "login"]
+    assert logins and all(c["_http_method"] == "POST" for c in logins)
+    assert all("geheim123" not in c["_url"] for c in CALLS)
+
+
+async def test_http_error_hides_url(hass: HomeAssistant, aioclient_mock):
+    """An HTTP error status gives an error without the URL, password or session id."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    from custom_components.surveillance_station.api import CannotConnect, SurveillanceStationApi
+
+    aioclient_mock.get(f"{BASE}/query.cgi", side_effect=handler)
+    aioclient_mock.post(f"{BASE}/entry.cgi", status=500)
+    api = SurveillanceStationApi(async_get_clientsession(hass), "nas.local", 5001, "ha", "geheim123", True)
+    with pytest.raises(CannotConnect) as info:
+        await api.login()
+    text = str(info.value)
+    assert "500" in text
+    assert "geheim123" not in text and "webapi" not in text and "passwd" not in text
+
+
+async def test_request_drops_reserved_params(hass: HomeAssistant, nas):
+    """Caller parameters cannot override _sid or version."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    from custom_components.surveillance_station.api import SurveillanceStationApi
+
+    api = SurveillanceStationApi(async_get_clientsession(hass), "nas.local", 5001, "ha", "pw", True)
+    CALLS.clear()
+    await api.request(
+        "SYNO.SurveillanceStation.Camera", "List", 9,
+        **{"_sid": "EVIL", "version": "99", "limit": 5},
+    )
+    call = [c for c in CALLS if c.get("api") == "SYNO.SurveillanceStation.Camera"][-1]
+    assert call["_sid"] == "SID123"
+    assert call["version"] == "9"
+    assert call["method"] == "List"
+    assert call["limit"] == "5"
+
+
+def test_redact_sid():
+    from custom_components.surveillance_station.api import redact_sid
+
+    text = "Error opening https://nas/webapi/entry.cgi?api=X&_sid=abc123DEF&id=5: 404"
+    out = redact_sid(text)
+    assert "abc123DEF" not in out
+    assert "_sid=REDACTED&id=5" in out
+
+
+async def test_api_call_is_admin_only(hass: HomeAssistant, nas, hass_read_only_user, tmp_path):
+    """Non-admin users cannot call surveillance_station.api_call."""
+    from homeassistant.core import Context
+    from homeassistant.exceptions import Unauthorized
+
+    hass.config.config_dir = str(tmp_path)
+    assert await async_setup_component(hass, "http", {})
+    with patch("homeassistant.components.frontend.async_setup", return_value=True), \
+         patch("custom_components.surveillance_station.add_extra_js_url"):
+        entry = MockConfigEntry(domain=DOMAIN, data=DATA)
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN, "api_call",
+                {"api": "SYNO.SurveillanceStation.Camera", "method": "List"},
+                blocking=True, return_response=True,
+                context=Context(user_id=hass_read_only_user.id),
+            )
+        resp = await hass.services.async_call(
+            DOMAIN, "api_call",
+            {"api": "SYNO.SurveillanceStation.Camera", "method": "List", "params": {"_sid": "EVIL"}},
+            blocking=True, return_response=True,
+        )
+        assert resp["response"]["cameras"][0]["id"] == 3
+        assert all(c.get("_sid") != "EVIL" for c in CALLS)
+        await hass.config_entries.async_unload(entry.entry_id)

@@ -25,6 +25,10 @@ API_EVENT_LEGACY = "SYNO.SurveillanceStation.Event"
 SESSION_ERRORS = {105, 106, 107, 119}
 # Login errors that require new credentials
 AUTH_ERRORS = {400, 401, 402, 403, 404, 406, 407, 408, 409, 410}
+# Request keys the client sets itself; callers may not override them
+RESERVED_PARAMS = frozenset({"api", "method", "version", "_sid", "account", "passwd", "session", "format"})
+
+_SID_RE = re.compile(r"(_sid=)[^&\s\"']+")
 
 
 class SurveillanceStationError(Exception):
@@ -37,6 +41,28 @@ class AuthError(SurveillanceStationError):
 
 class NotFoundError(SurveillanceStationError):
     """Requested recording does not exist."""
+
+
+class CannotConnect(SurveillanceStationError):
+    """The NAS could not be reached or answered with an HTTP error."""
+
+
+def redact_sid(text: str) -> str:
+    """Replace session ids in text (for example ffmpeg output) before it is logged."""
+    return _SID_RE.sub(r"\1REDACTED", text)
+
+
+def _check_status(resp: aiohttp.ClientResponse) -> None:
+    """Raise on an HTTP error status without putting the request URL in the message."""
+    if resp.status >= 400:
+        raise CannotConnect(f"Surveillance Station returned HTTP {resp.status}")
+
+
+def _connection_error(err: aiohttp.ClientError) -> CannotConnect:
+    """Error for a failed request that names only the error type, never the URL."""
+    if isinstance(err, aiohttp.ClientResponseError):
+        return CannotConnect(f"Surveillance Station returned HTTP {err.status}")
+    return CannotConnect(f"Connection to Surveillance Station failed ({type(err).__name__})")
 
 
 def _ts(value: Any) -> float:
@@ -104,11 +130,26 @@ class SurveillanceStationApi:
 
     async def _get_json(self, path: str, params: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
         url = f"{self._base}/{path}"
-        async with self._session.get(
-            url, params=_clean(params), timeout=aiohttp.ClientTimeout(total=timeout)
-        ) as resp:
-            resp.raise_for_status()
-            return await resp.json(content_type=None)
+        try:
+            async with self._session.get(
+                url, params=_clean(params), timeout=aiohttp.ClientTimeout(total=timeout)
+            ) as resp:
+                _check_status(resp)
+                return await resp.json(content_type=None)
+        except aiohttp.ClientError as err:
+            raise _connection_error(err) from None
+
+    async def _post_json(self, path: str, data: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
+        """POST with a form body, so values such as the password stay out of the URL."""
+        url = f"{self._base}/{path}"
+        try:
+            async with self._session.post(
+                url, data=_clean(data), timeout=aiohttp.ClientTimeout(total=timeout)
+            ) as resp:
+                _check_status(resp)
+                return await resp.json(content_type=None)
+        except aiohttp.ClientError as err:
+            raise _connection_error(err) from None
 
     async def _discover(self) -> None:
         data = await self._get_json(
@@ -135,7 +176,7 @@ class SurveillanceStationApi:
         if not self._apis:
             await self._discover()
         path, version = self._api(API_AUTH, 6)
-        data = await self._get_json(
+        data = await self._post_json(
             path,
             {
                 "api": API_AUTH,
@@ -182,8 +223,9 @@ class SurveillanceStationApi:
         for attempt in range(2):
             sid = await self._ensure_login()
             path, version = self._api(api, preferred)
+            extra = {key: val for key, val in params.items() if key not in RESERVED_PARAMS}
             data = await self._get_json(
-                path, {"api": api, "method": method, "version": version, "_sid": sid, **params}
+                path, {**extra, "api": api, "method": method, "version": version, "_sid": sid}
             )
             if data.get("success"):
                 return data.get("data", {}) or {}
@@ -218,18 +260,21 @@ class SurveillanceStationApi:
             sid = await self._ensure_login()
             path, version = self._api(API_CAMERA, 9)
             params = {"api": API_CAMERA, "method": "GetSnapshot", "version": version, "id": camera_id, "cameraId": camera_id, "_sid": sid}
-            async with self._session.get(
-                f"{self._base}/{path}", params=_clean(params), timeout=aiohttp.ClientTimeout(total=20)
-            ) as resp:
-                resp.raise_for_status()
-                if _is_json(resp):
-                    data = await resp.json(content_type=None)
-                    code = data.get("error", {}).get("code")
-                    if code in SESSION_ERRORS and attempt == 0:
-                        self._sid = None
-                        continue
-                    raise SurveillanceStationError(f"GetSnapshot returned error code {code}")
-                return await resp.read()
+            try:
+                async with self._session.get(
+                    f"{self._base}/{path}", params=_clean(params), timeout=aiohttp.ClientTimeout(total=20)
+                ) as resp:
+                    _check_status(resp)
+                    if _is_json(resp):
+                        data = await resp.json(content_type=None)
+                        code = data.get("error", {}).get("code")
+                        if code in SESSION_ERRORS and attempt == 0:
+                            self._sid = None
+                            continue
+                        raise SurveillanceStationError(f"GetSnapshot returned error code {code}")
+                    return await resp.read()
+            except aiohttp.ClientError as err:
+                raise _connection_error(err) from None
         raise SurveillanceStationError("GetSnapshot failed")
 
     # --------------------------------------------------------------- recordings
@@ -308,32 +353,36 @@ class SurveillanceStationApi:
         for attempt in range(2):
             sid = await self._ensure_login()
             path, params = self._download_params(rec, offset_ms, play_ms, sid)
-            async with self._session.get(
-                f"{self._base}/{path}", params=_clean(params), timeout=aiohttp.ClientTimeout(total=300)
-            ) as resp:
-                resp.raise_for_status()
-                if _is_json(resp):
-                    data = await resp.json(content_type=None)
-                    code = data.get("error", {}).get("code")
-                    if code in SESSION_ERRORS and attempt == 0:
-                        self._sid = None
-                        continue
-                    raise SurveillanceStationError(f"Download returned error code {code}")
-                tmp = dest.with_suffix(".part")
-                await loop.run_in_executor(None, lambda: dest.parent.mkdir(parents=True, exist_ok=True))
-                handle = await loop.run_in_executor(None, open, tmp, "wb")
-                size = 0
-                try:
-                    async for chunk in resp.content.iter_chunked(256 * 1024):
-                        size += len(chunk)
-                        await loop.run_in_executor(None, handle.write, chunk)
-                finally:
-                    await loop.run_in_executor(None, handle.close)
-                if size < 1024:
-                    await loop.run_in_executor(None, _silent_unlink, tmp)
-                    raise SurveillanceStationError("Empty clip received (recording not available yet?)")
-                await loop.run_in_executor(None, os.replace, tmp, dest)
-                return
+            tmp = dest.with_suffix(".part")
+            try:
+                async with self._session.get(
+                    f"{self._base}/{path}", params=_clean(params), timeout=aiohttp.ClientTimeout(total=300)
+                ) as resp:
+                    _check_status(resp)
+                    if _is_json(resp):
+                        data = await resp.json(content_type=None)
+                        code = data.get("error", {}).get("code")
+                        if code in SESSION_ERRORS and attempt == 0:
+                            self._sid = None
+                            continue
+                        raise SurveillanceStationError(f"Download returned error code {code}")
+                    await loop.run_in_executor(None, lambda: dest.parent.mkdir(parents=True, exist_ok=True))
+                    handle = await loop.run_in_executor(None, open, tmp, "wb")
+                    size = 0
+                    try:
+                        async for chunk in resp.content.iter_chunked(256 * 1024):
+                            size += len(chunk)
+                            await loop.run_in_executor(None, handle.write, chunk)
+                    finally:
+                        await loop.run_in_executor(None, handle.close)
+            except aiohttp.ClientError as err:
+                await loop.run_in_executor(None, _silent_unlink, tmp)
+                raise _connection_error(err) from None
+            if size < 1024:
+                await loop.run_in_executor(None, _silent_unlink, tmp)
+                raise SurveillanceStationError("Empty clip received (recording not available yet?)")
+            await loop.run_in_executor(None, os.replace, tmp, dest)
+            return
         raise SurveillanceStationError("Download failed")
 
 

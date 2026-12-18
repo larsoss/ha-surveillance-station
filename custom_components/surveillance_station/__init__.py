@@ -26,10 +26,11 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .api import AuthError, SurveillanceStationApi, SurveillanceStationError
+from .api import RESERVED_PARAMS, AuthError, SurveillanceStationApi, SurveillanceStationError
 from .const import (
     CARD_FILE,
     CONF_VERIFY_SSL,
@@ -98,16 +99,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             if entry.state is not ConfigEntryState.LOADED:
                 continue
             runtime: SSRuntime = entry.runtime_data
+            params = {
+                key: val for key, val in call.data.get("params", {}).items() if key not in RESERVED_PARAMS
+            }
             try:
                 data = await runtime.api.request(
-                    call.data["api"], method, int(call.data.get("version", 1)), **call.data.get("params", {})
+                    call.data["api"], method, int(call.data.get("version", 1)), **params
                 )
             except SurveillanceStationError as err:
                 raise ServiceValidationError(str(err)) from err
             return {"response": data}
         raise ServiceValidationError("No loaded Surveillance Station config entry")
 
-    hass.services.async_register(
+    # Raw API access through the stored NAS account: administrators only.
+    async_register_admin_service(
+        hass,
         DOMAIN,
         "api_call",
         _api_call,
@@ -155,8 +161,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
         cameras = {cam["id"]: cam for cam in await api.list_cameras()}
     except AuthError as err:
         raise ConfigEntryAuthFailed(str(err)) from err
-    except (SurveillanceStationError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+    except SurveillanceStationError as err:
+        # The API client's errors carry no URL, so no credentials or session ids.
         raise ConfigEntryNotReady(f"Surveillance Station not reachable: {err}") from err
+    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise ConfigEntryNotReady(
+            f"Surveillance Station not reachable ({type(err).__name__})"
+        ) from None
 
     manager = EventManager(hass, entry, api, cameras)
     await manager.async_start()

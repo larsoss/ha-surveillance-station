@@ -140,7 +140,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 | Service | Description |
 |---|---|
 | `surveillance_station.list_recordings` | Returns the raw recording list of a camera (troubleshooting) |
-| `surveillance_station.api_call` | Read-only call to any `SYNO.SurveillanceStation.*` API (only `List`/`Get`/`Query`/... methods) |
+| `surveillance_station.api_call` | Read-only call to any `SYNO.SurveillanceStation.*` API (only `List`/`Get`/`Query`/... methods). Administrators only. |
 
 ## How it works
 

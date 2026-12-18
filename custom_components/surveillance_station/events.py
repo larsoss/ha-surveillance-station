@@ -26,7 +26,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .api import SurveillanceStationApi, SurveillanceStationError
+from .api import SurveillanceStationApi, SurveillanceStationError, redact_sid
 from .const import (
     CLIP_CACHE_MAX_AGE,
     CLIP_CACHE_MAX_FILES,
@@ -574,6 +574,6 @@ async def _ffmpeg_frame(hass: HomeAssistant, url: str) -> bytes | None:
         _LOGGER.debug("ffmpeg-frame mislukt: %s", err)
         return None
     if proc.returncode != 0 or not stdout:
-        _LOGGER.debug("ffmpeg-frame mislukt: %s", stderr.decode(errors="ignore")[-300:])
+        _LOGGER.debug("ffmpeg-frame mislukt: %s", redact_sid(stderr.decode(errors="ignore"))[-300:])
         return None
     return stdout
