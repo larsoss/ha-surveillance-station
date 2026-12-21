@@ -1,2 +1,5 @@
 pytest-homeassistant-custom-component
 ha-ffmpeg
+# habluetooth 10 removed habluetooth.util.recover_adapter, which the test fixtures
+# of pytest-homeassistant-custom-component still patch. Drop once those catch up.
+habluetooth<10
