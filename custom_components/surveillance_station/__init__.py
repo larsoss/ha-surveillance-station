@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 import logging
 from pathlib import Path
 from typing import Any
@@ -24,8 +25,9 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -33,6 +35,10 @@ from homeassistant.util import dt as dt_util
 from .api import RESERVED_PARAMS, AuthError, SurveillanceStationApi, SurveillanceStationError
 from .const import (
     CARD_FILE,
+    CLOCK_CHECK_MINUTES,
+    CLOCK_ISSUE_CLEAR_SECONDS,
+    CLOCK_ISSUE_ID,
+    CLOCK_ISSUE_SECONDS,
     CONF_VERIFY_SSL,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
@@ -174,7 +180,61 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
     entry.runtime_data = SSRuntime(api=api, cameras=cameras, manager=manager)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # The login requests already measured the NAS clock; check it again regularly.
+    _async_update_clock_issue(hass, entry, api)
+
+    async def _check_clock(_now: datetime) -> None:
+        try:
+            await api.async_check_clock()
+        except SurveillanceStationError as err:
+            _LOGGER.debug("Clock check failed: %s", err)
+            return
+        _async_update_clock_issue(hass, entry, api)
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, _check_clock, timedelta(minutes=CLOCK_CHECK_MINUTES))
+    )
     return True
+
+
+def _format_offset(seconds: float) -> str:
+    sign = "+" if seconds >= 0 else "-"
+    minutes, secs = divmod(int(round(abs(seconds))), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{sign}{hours} h {minutes} min"
+    if minutes:
+        return f"{sign}{minutes} min {secs} s"
+    return f"{sign}{secs} s"
+
+
+def _async_update_clock_issue(
+    hass: HomeAssistant, entry: SSConfigEntry, api: SurveillanceStationApi
+) -> None:
+    """Repair issue while the NAS clock and the Home Assistant clock differ too much."""
+    measured = api.clock_offset_measured
+    if measured is None:
+        return
+    issue_id = CLOCK_ISSUE_ID.format(entry.entry_id)
+    if abs(measured) >= CLOCK_ISSUE_SECONDS:
+        _LOGGER.debug(
+            "NAS clock differs %+.0f s from Home Assistant; correcting timestamps by %+.0f s",
+            measured,
+            api.clock_offset,
+        )
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="clock_offset",
+            translation_placeholders={"title": entry.title, "offset": _format_offset(measured)},
+        )
+    elif abs(measured) < CLOCK_ISSUE_CLEAR_SECONDS:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
@@ -182,6 +242,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
     if unloaded:
         await entry.runtime_data.manager.async_stop()
         await entry.runtime_data.api.logout()
+        ir.async_delete_issue(hass, DOMAIN, CLOCK_ISSUE_ID.format(entry.entry_id))
     return unloaded
 
 

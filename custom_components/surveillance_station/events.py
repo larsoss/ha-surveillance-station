@@ -174,6 +174,14 @@ class ClipCache:
                 raise ClipNotAvailable("No recording found around this time")
             offset_ms = int(max(0.0, start - rec["start"]) * 1000)
             play_ms = int(max(1.0, end - start) * 1000)
+            _LOGGER.debug(
+                "Camera %s: recording %s starts %s, playing from offset %d ms for %d ms",
+                camera_id,
+                rec["id"],
+                dt_util.utc_from_timestamp(rec["start"]).isoformat(),
+                offset_ms,
+                play_ms,
+            )
             try:
                 await self._api.download_recording(rec, offset_ms, play_ms, path)
             except SurveillanceStationError as err:
@@ -422,10 +430,10 @@ class EventManager:
         try:
             data = await self.api.snapshot(event.camera_id)
         except (SurveillanceStationError, OSError, asyncio.TimeoutError) as err:
-            _LOGGER.debug("Snapshot voor %s mislukt: %s", event.id, err)
+            _LOGGER.debug("Snapshot for %s failed: %s", event.id, err)
             return
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Snapshot voor %s mislukt: %s", event.id, err)
+            _LOGGER.debug("Snapshot for %s failed: %s", event.id, err)
             return
         if not data:
             return
@@ -447,7 +455,7 @@ class EventManager:
             offset = int(max(0.0, event.start + 1 - rec["start"]) * 1000)
             url = await self.api.recording_url(rec, offset, 3000)
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Thumbnail-opname voor %s niet gevonden: %s", event.id, err)
+            _LOGGER.debug("Recording for thumbnail %s not found: %s", event.id, err)
             return None
         data = await _ffmpeg_frame(self.hass, url)
         if data:
@@ -465,7 +473,7 @@ class EventManager:
             try:
                 recs = await self.api.list_recordings(cid, now - 86400, now, limit=100)
             except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("Opnames ophalen voor camera %s mislukt: %s", cid, err)
+                _LOGGER.debug("Fetching recordings for camera %s failed: %s", cid, err)
                 continue
             known = {ev.rec_id for ev in self.events[cid] if ev.source == "ss"}
             added = False
@@ -564,16 +572,16 @@ async def _ffmpeg_frame(hass: HomeAssistant, url: str) -> bytes | None:
             stderr=asyncio.subprocess.PIPE,
         )
     except OSError as err:
-        _LOGGER.debug("ffmpeg starten mislukt: %s", err)
+        _LOGGER.debug("Starting ffmpeg failed: %s", err)
         return None
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
     except asyncio.TimeoutError as err:
         proc.kill()
         await proc.wait()
-        _LOGGER.debug("ffmpeg-frame mislukt: %s", err)
+        _LOGGER.debug("ffmpeg frame failed: %s", err)
         return None
     if proc.returncode != 0 or not stdout:
-        _LOGGER.debug("ffmpeg-frame mislukt: %s", redact_sid(stderr.decode(errors="ignore"))[-300:])
+        _LOGGER.debug("ffmpeg frame failed: %s", redact_sid(stderr.decode(errors="ignore"))[-300:])
         return None
     return stdout

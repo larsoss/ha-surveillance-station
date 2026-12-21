@@ -162,6 +162,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 - **"Custom element doesn't exist: surveillance-station-card"**: reload the page with Ctrl+Shift+R, or clear the frontend cache in the companion app.
 - **"No recording at this time"**: the camera was not recording at that moment, or the account lacks playback/download permission.
 - **No blue blocks**: no trigger sensors are configured for the camera, or the recorder does not keep their history.
+- **Playback shows a different time than the one you picked on the timeline**: Surveillance Station stamps recordings with the clock of the NAS. When that clock drifts (for example because the NAS cannot reach its NTP server), the timeline and the video no longer match. The integration compares the NAS clock with Home Assistant every 15 minutes, corrects timestamps when they differ by more than 10 seconds, and shows a repair issue under **Settings → System → Repairs** from a difference of one minute. Fix the cause in DSM under **Control Panel → Regional Options → Time** (enable **Synchronize with NTP server**). The measured difference is also in the diagnostics download.
 - **Debug logging**:
 
   ```yaml
@@ -170,7 +171,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
       custom_components.surveillance_station: debug
   ```
 
-  The diagnostics download of the integration contains the camera list and the available Surveillance Station APIs (credentials are redacted).
+  The diagnostics download of the integration contains the camera list, the available Surveillance Station APIs and the measured difference between the NAS clock and Home Assistant (credentials are redacted).
 
 ## Contributing and translations
 

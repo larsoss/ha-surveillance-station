@@ -126,7 +126,7 @@ async def ws_timeline(
     try:
         recs = await manager.api.list_recordings(cid, start - 3600, end, limit=500)
     except Exception as err:  # noqa: BLE001
-        _LOGGER.debug("Opnamelijst voor tijdlijn mislukt: %s", err)
+        _LOGGER.debug("Recording list for the timeline failed: %s", err)
         recs = []
     recs.sort(key=lambda r: r["start"])
     for idx, rec in enumerate(recs):
@@ -178,12 +178,19 @@ class PlayView(HomeAssistantView):
         if t1 <= t0 + 1:
             return web.Response(status=HTTPStatus.CONFLICT, text="This part has not been recorded yet")
         final = t0 + dur < now - 10
+        _LOGGER.debug(
+            "Playback camera %s: %s to %s (Home Assistant time), NAS clock correction %+.0f s",
+            cid,
+            dt_util.utc_from_timestamp(t0).isoformat(),
+            dt_util.utc_from_timestamp(t1).isoformat(),
+            manager.api.clock_offset,
+        )
         try:
             path = await manager.clips.async_get(cid, t0, t1, final)
         except ClipNotAvailable as err:
             return web.Response(status=HTTPStatus.SERVICE_UNAVAILABLE, text=str(err))
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Afspelen vanaf %s mislukt: %s", t0, err)
+            _LOGGER.warning("Playback from %s failed: %s", dt_util.utc_from_timestamp(t0).isoformat(), err)
             return web.Response(status=HTTPStatus.BAD_GATEWAY, text="Surveillance Station returned an error")
         return web.FileResponse(
             path,

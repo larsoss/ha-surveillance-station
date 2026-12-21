@@ -116,5 +116,11 @@
         }
       }
     }
+  },
+  "issues": {
+    "clock_offset": {
+      "title": "Clock of the Synology NAS differs from Home Assistant",
+      "description": "The clock of the NAS ({title}) differs {offset} from the Home Assistant clock (a positive value means the NAS clock is ahead). Surveillance Station stamps recordings with the NAS clock, so the timeline could otherwise play the wrong moment.\n\nThe integration now corrects timestamps for this difference, but recordings made while the clock was drifting can still be a bit off. Fix the cause: in DSM go to **Control Panel → Regional Options → Time**, enable **Synchronize with NTP server**, pick a server the NAS can reach (for example `pool.ntp.org` or your router) and click **Update now**. Also check that the Home Assistant host has the correct time.\n\nThis message disappears by itself once the clocks agree again (checked every 15 minutes)."
+    }
   }
 }

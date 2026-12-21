@@ -54,7 +54,7 @@ class ClipView(HomeAssistantView):
         except ClipNotAvailable as err:
             return web.Response(status=HTTPStatus.SERVICE_UNAVAILABLE, text=str(err))
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Clip %s ophalen mislukt: %s", event.id, err)
+            _LOGGER.warning("Fetching clip %s failed: %s", event.id, err)
             return web.Response(status=HTTPStatus.BAD_GATEWAY, text="Surveillance Station returned an error")
         return web.FileResponse(
             path,

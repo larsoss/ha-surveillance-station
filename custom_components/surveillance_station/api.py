@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
+from email.utils import parsedate_to_datetime
 import logging
 import os
 import re
+import statistics
 import time
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,11 @@ SESSION_ERRORS = {105, 106, 107, 119}
 AUTH_ERRORS = {400, 401, 402, 403, 404, 406, 407, 408, 409, 410}
 # Request keys the client sets itself; callers may not override them
 RESERVED_PARAMS = frozenset({"api", "method", "version", "_sid", "account", "passwd", "session", "format"})
+
+# Clock of the NAS versus Home Assistant (from the HTTP Date header of DSM responses)
+CLOCK_SAMPLES = 9  # median over the last responses
+CLOCK_APPLY_THRESHOLD = 10  # s: correct timestamps from this difference on
+CLOCK_MAX_ROUNDTRIP = 4  # s: slower responses give no reliable measurement
 
 _SID_RE = re.compile(r"(_sid=)[^&\s\"']+")
 
@@ -121,6 +129,69 @@ class SurveillanceStationApi:
         self._apis: dict[str, dict[str, Any]] = {}
         self._login_lock = asyncio.Lock()
         self._find_cache: dict[tuple[int, int], tuple[float, list[dict[str, Any]]]] = {}
+        self._clock_samples: deque[float] = deque(maxlen=CLOCK_SAMPLES)
+
+    # ------------------------------------------------------------------ clock
+    def _note_clock(self, resp: aiohttp.ClientResponse, sent_at: float) -> None:
+        """Measure the NAS clock against ours from the Date header of a response.
+
+        Surveillance Station stamps recordings with the NAS clock, while the timeline
+        works with the Home Assistant clock. When the NAS clock drifts (for example
+        because it cannot reach its NTP server), playback would show the wrong moment.
+        """
+        received_at = time.time()
+        if received_at - sent_at > CLOCK_MAX_ROUNDTRIP:
+            return
+        header = resp.headers.get("Date")
+        if not header:
+            return
+        try:
+            nas_time = parsedate_to_datetime(header).timestamp()
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return
+        # The header is truncated to whole seconds: take the middle of that second,
+        # and compare with the middle of the request.
+        self._clock_samples.append(nas_time + 0.5 - (sent_at + received_at) / 2)
+
+    @property
+    def clock_offset_measured(self) -> float | None:
+        """Measured NAS clock minus Home Assistant clock in seconds (None = unknown)."""
+        if not self._clock_samples:
+            return None
+        return statistics.median(self._clock_samples)
+
+    @property
+    def clock_offset(self) -> float:
+        """Offset that is applied to timestamps (0 when the clocks agree well enough)."""
+        measured = self.clock_offset_measured
+        if measured is None or abs(measured) < CLOCK_APPLY_THRESHOLD:
+            return 0.0
+        return float(round(measured))
+
+    @property
+    def clock_info(self) -> dict[str, Any]:
+        """Clock comparison (for diagnostics)."""
+        measured = self.clock_offset_measured
+        return {
+            "nas_minus_ha_seconds": None if measured is None else round(measured, 1),
+            "applied_correction_seconds": self.clock_offset,
+            "samples": len(self._clock_samples),
+        }
+
+    def to_nas_time(self, ts: float) -> float:
+        """Home Assistant timestamp -> NAS clock."""
+        return ts + self.clock_offset
+
+    def from_nas_time(self, ts: float) -> float:
+        """NAS timestamp -> Home Assistant clock (0 stays 0: unknown/still recording)."""
+        return ts - self.clock_offset if ts else ts
+
+    async def async_check_clock(self) -> float | None:
+        """Light request (no login needed) to refresh the clock measurement."""
+        await self._get_json(
+            "query.cgi", {"api": API_INFO, "version": 1, "method": "query", "query": API_AUTH}, timeout=10
+        )
+        return self.clock_offset_measured
 
     # ------------------------------------------------------------------ base
     @property
@@ -130,11 +201,13 @@ class SurveillanceStationApi:
 
     async def _get_json(self, path: str, params: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
         url = f"{self._base}/{path}"
+        sent_at = time.time()
         try:
             async with self._session.get(
                 url, params=_clean(params), timeout=aiohttp.ClientTimeout(total=timeout)
             ) as resp:
                 _check_status(resp)
+                self._note_clock(resp, sent_at)
                 return await resp.json(content_type=None)
         except aiohttp.ClientError as err:
             raise _connection_error(err) from None
@@ -142,11 +215,13 @@ class SurveillanceStationApi:
     async def _post_json(self, path: str, data: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
         """POST with a form body, so values such as the password stay out of the URL."""
         url = f"{self._base}/{path}"
+        sent_at = time.time()
         try:
             async with self._session.post(
                 url, data=_clean(data), timeout=aiohttp.ClientTimeout(total=timeout)
             ) as resp:
                 _check_status(resp)
+                self._note_clock(resp, sent_at)
                 return await resp.json(content_type=None)
         except aiohttp.ClientError as err:
             raise _connection_error(err) from None
@@ -194,7 +269,7 @@ class SurveillanceStationApi:
                 raise AuthError(f"Login refused (code {code})")
             raise SurveillanceStationError(f"Login failed (code {code})")
         self._sid = data["data"]["sid"]
-        _LOGGER.debug("Ingelogd op Surveillance Station")
+        _LOGGER.debug("Logged in to Surveillance Station")
 
     async def logout(self) -> None:
         if not self._sid or not self._apis:
@@ -284,7 +359,10 @@ class SurveillanceStationApi:
     async def list_recordings_raw(
         self, camera_id: int, from_ts: float, to_ts: float, limit: int = 100
     ) -> dict[str, Any]:
-        """Raw recording list. Event.List returns start and stop time, Recording.List not always."""
+        """Raw recording list. Event.List returns start and stop time, Recording.List not always.
+
+        from_ts/to_ts are Home Assistant timestamps; the times in the response are NAS times.
+        """
         api = API_EVENT_LEGACY if self.has_api(API_EVENT_LEGACY) else API_RECORDING
         return await self.request(
             api,
@@ -293,8 +371,8 @@ class SurveillanceStationApi:
             offset=0,
             limit=limit,
             cameraIds=str(camera_id),
-            fromTime=int(from_ts),
-            toTime=int(to_ts),
+            fromTime=int(self.to_nas_time(from_ts)),
+            toTime=int(self.to_nas_time(to_ts)),
         )
 
     async def list_recordings(
@@ -303,6 +381,10 @@ class SurveillanceStationApi:
         data = await self.list_recordings_raw(camera_id, from_ts, to_ts, limit)
         raw = data.get("recordings") or data.get("events") or []
         recs = [normalize_recording(r) for r in raw]
+        # Recordings are stamped with the NAS clock; work with Home Assistant time from here.
+        for rec in recs:
+            rec["start"] = self.from_nas_time(rec["start"])
+            rec["stop"] = self.from_nas_time(rec["stop"])
         # Some versions ignore the camera filter; filter here as well.
         return [r for r in recs if r["camera_id"] in (None, camera_id, str(camera_id))]
 

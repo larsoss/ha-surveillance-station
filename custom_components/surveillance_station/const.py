@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "surveillance_station"
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_CAMERAS = "cameras"
@@ -27,6 +27,12 @@ KEEP_DAYS = 30  # days to keep events + thumbnails
 MAX_EVENTS_PER_CAMERA = 500
 ATTR_EVENTS_COUNT = 20  # events in the sensor attributes
 SS_POLL_SECONDS = 60
+
+# NAS clock check: repair issue when the NAS clock differs more than this from Home Assistant
+CLOCK_ISSUE_SECONDS = 60
+CLOCK_ISSUE_CLEAR_SECONDS = 30  # issue disappears again below this difference
+CLOCK_CHECK_MINUTES = 15
+CLOCK_ISSUE_ID = "clock_offset_{}"  # format with entry_id
 
 # Clip cache (temporary, no duplicate storage)
 CLIP_CACHE_MAX_FILES = 8

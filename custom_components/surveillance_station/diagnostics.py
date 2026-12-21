@@ -23,10 +23,11 @@ async def async_get_config_entry_diagnostics(
         "options": dict(entry.options),
         "apis": runtime.api.api_info,
         "cameras": runtime.cameras,
+        "clock": runtime.api.clock_info,
         "events": {
             cid: {
-                "aantal": len(evs),
-                "laatste": [manager.event_attributes(e) for e in evs[:5]],
+                "count": len(evs),
+                "latest": [manager.event_attributes(e) for e in evs[:5]],
             }
             for cid, evs in manager.events.items()
         },
