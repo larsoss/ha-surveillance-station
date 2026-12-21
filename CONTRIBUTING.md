@@ -47,3 +47,7 @@ pytest -q tests
 
 Please include the integration, Home Assistant and Surveillance Station versions, a debug log of
 `custom_components.surveillance_station` and, if possible, the diagnostics download of the integration.
+
+## Changelog
+
+Every change that users notice gets a line in [CHANGELOG.md](CHANGELOG.md), under `## [Unreleased]` while it is in progress. When you bump the version in `manifest.json`, rename that heading to the new version with the date. The Tests workflow fails when the manifest version has no changelog entry, and the release workflow uses that section as the release notes.

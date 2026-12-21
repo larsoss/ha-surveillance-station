@@ -38,10 +38,12 @@ jobs:
           python-version: "3.14"
       - run: pip install -r requirements_test.txt
       - run: pytest -q tests
+      - name: CHANGELOG.md has an entry for the manifest version
+        run: python scripts/changelog_section.py "$(jq -r .version custom_components/surveillance_station/manifest.json)" > /dev/null
 
   release:
     name: Release
-    needs: [hacs, hassfest]
+    needs: [hacs, hassfest, tests]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -56,5 +58,6 @@ jobs:
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "Release v$VERSION already exists"
           else
-            gh release create "v$VERSION" --title "v$VERSION" --generate-notes --target "$GITHUB_SHA"
+            python scripts/changelog_section.py "$VERSION" > release-notes.md
+            gh release create "v$VERSION" --title "v$VERSION" --notes-file release-notes.md --target "$GITHUB_SHA"
           fi
