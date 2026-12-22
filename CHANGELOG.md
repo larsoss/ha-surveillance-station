@@ -5,6 +5,11 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-22
+
+### Added
+- Sound on/off button in the control bar of the card, next to the speed button ([#2](https://github.com/larsoss/ha-surveillance-station/issues/2)). The *Tap for sound* button on the video only appears when the browser or the Companion app blocks autoplay with sound; this button is always there during playback. Your choice carries over to the next pieces.
+
 ## [0.4.1] - 2026-12-22
 
 ### Fixed
@@ -71,7 +76,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.4...v0.3.5

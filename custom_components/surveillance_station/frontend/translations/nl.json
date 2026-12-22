@@ -30,6 +30,7 @@
   "ptz_zoom_out": "Uitzoomen (camera)",
   "ptz_preset": "Preset…",
   "ptz_failed": "PTZ-opdracht mislukt",
+  "sound": "Geluid aan/uit",
   "days": [
     "zo",
     "ma",

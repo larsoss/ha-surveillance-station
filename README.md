@@ -116,7 +116,7 @@ aspect_ratio: 4 / 3
 | `title` | `Camera` | Card title |
 | `zoom` | `7200` | Visible timeline span in seconds |
 | `chunk` | `60` | Seconds of recording fetched per piece (5–300). Each piece is cut on the server and only sent once it is complete, so a longer piece means a longer wait before the first frame |
-| `muted` | `false` | Start playback muted. When the browser blocks sound, playback starts muted anyway and a *Tap for sound* button appears |
+| `muted` | `false` | Start playback muted. The sound button in the control bar switches sound on and off during playback. When the browser or the Companion app blocks autoplay with sound, playback starts muted anyway and a *Tap for sound* button appears on the video |
 | `ptz` | `true` | Show pan/tilt/zoom controls and presets in the live view, for cameras with PTZ control in Surveillance Station |
 | `transparent` | `false` | No card background, border or shadow |
 | `aspect_ratio` | `4 / 3` | Aspect ratio of the video area |
