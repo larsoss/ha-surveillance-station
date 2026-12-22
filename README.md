@@ -116,7 +116,7 @@ aspect_ratio: 4 / 3
 | `title` | `Camera` | Card title |
 | `zoom` | `7200` | Visible timeline span in seconds |
 | `chunk` | `60` | Seconds of recording fetched per piece (5–300). Each piece is cut on the server and only sent once it is complete, so a longer piece means a longer wait before the first frame |
-| `muted` | `false` | Start playback muted. The sound button in the control bar switches sound on and off during playback. When the browser or the Companion app blocks autoplay with sound, playback starts muted anyway and a *Tap for sound* button appears on the video |
+| `muted` | `false` | Start playback muted. The live view always starts muted; the sound button unmutes it when the camera stream has audio. The sound button in the control bar switches sound on and off during playback. When the browser or the Companion app blocks autoplay with sound, playback starts muted anyway and a *Tap for sound* button appears on the video |
 | `ptz` | `true` | Show pan/tilt/zoom controls and presets in the live view, for cameras with PTZ control in Surveillance Station |
 | `transparent` | `false` | No card background, border or shadow |
 | `aspect_ratio` | `4 / 3` | Aspect ratio of the video area |
@@ -126,6 +126,23 @@ aspect_ratio: 4 / 3
 **Zooming into the video**: pinch with two fingers, or use the mouse wheel in full screen (Ctrl + wheel, or a trackpad pinch, outside full screen). Drag to move around the zoomed image, and double-tap or tap the zoom badge to reset. This digital zoom works for both live view and playback.
 
 **PTZ cameras**: for cameras with PTZ control in Surveillance Station, the live view shows arrows, a home button, optical zoom + / − and a list of presets. Set `ptz: false` to hide them.
+
+The controls only appear when Surveillance Station reports PTZ for the camera: check that the *Last event* sensor has the attribute `ptz: true` (Developer tools → States). If it says `false`, enable PTZ for the camera in Surveillance Station (**IP camera → Edit**), or use the PTZ controls of another integration such as ONVIF.
+
+The PTZ services are actions, so they go in a button, script or automation, not in the card itself. For example a button that turns the camera left:
+
+```yaml
+type: button
+name: Left
+icon: mdi:arrow-left
+tap_action:
+  action: perform-action
+  perform_action: surveillance_station.ptz_move
+  data:
+    camera: Driveway
+    direction: left
+    duration: 0.5
+```
 
 ## Automations
 

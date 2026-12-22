@@ -5,6 +5,14 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-22
+
+### Added
+- The sound button also works in the live view: the live stream still starts muted, and the button turns its sound on and off when the camera stream has audio ([#2](https://github.com/larsoss/ha-surveillance-station/issues/2)). The choice is kept when you go back to live.
+
+### Documentation
+- README: when the PTZ controls appear (the `ptz` attribute of the *Last event* sensor), and an example button that calls `surveillance_station.ptz_move` ([#4](https://github.com/larsoss/ha-surveillance-station/issues/4)).
+
 ## [0.4.2] - 2026-12-22
 
 ### Added
@@ -76,7 +84,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.5...v0.4.0

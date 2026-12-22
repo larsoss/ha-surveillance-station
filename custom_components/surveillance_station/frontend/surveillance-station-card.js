@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.2";
+const SS_CARD_VERSION = "0.4.3";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -498,7 +498,8 @@ class SurveillanceStationCard extends HTMLElement {
       const el = document.createElement("ha-camera-stream");
       el.hass = this._hass;
       el.stateObj = stateObj;
-      el.muted = true;
+      // live starts muted (browsers block autoplay with sound); the sound button unmutes it
+      el.muted = this._liveMuted !== false;
       el.controls = false;
       el.allowExoPlayer = true;
       this._view.appendChild(el);
@@ -512,7 +513,8 @@ class SurveillanceStationCard extends HTMLElement {
     this._btnPlay.innerHTML = svg(ICONS.pause);
     this._btnPlay.disabled = true;
     this._btnSpeed.disabled = true;
-    if (this._btnSnd) this._btnSnd.disabled = true;
+    if (this._btnSnd) this._btnSnd.disabled = !this._liveEl;
+    this._syncSound();
     this._updatePtz();
     this._updateFsButton();
     this._draw();
@@ -854,12 +856,21 @@ class SurveillanceStationCard extends HTMLElement {
 
   _syncSound() {
     if (!this._btnSnd) return;
-    const muted = this._pv ? this._pv.muted : !!this._config.muted;
+    let muted;
+    if (this._mode === "live") muted = this._liveEl ? this._liveEl.muted !== false : true;
+    else muted = this._pv ? this._pv.muted : !!this._config.muted;
     this._btnSnd.innerHTML = svg(muted ? ICONS.volumeOff : ICONS.volumeHigh);
     if (!muted && this._unmute) this._unmute.hidden = true;
   }
 
   _toggleSound() {
+    if (this._mode === "live") {
+      if (!this._liveEl) return;
+      this._liveMuted = this._liveEl.muted === false;
+      this._liveEl.muted = this._liveMuted;
+      this._syncSound();
+      return;
+    }
     const video = this._pv;
     if (!video) return;
     video.muted = !video.muted;
