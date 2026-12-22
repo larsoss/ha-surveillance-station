@@ -35,7 +35,7 @@ from .const import (
     CONF_PRE_ROLL,
     CONF_SS_EVENTS,
     CONF_TRIGGERS,
-    CONTINUOUS_MODES,
+    DEFAULT_SS_EVENTS,
     DEFAULT_POST_ROLL,
     DEFAULT_PRE_ROLL,
     DOMAIN,
@@ -46,7 +46,10 @@ from .const import (
     MAX_EVENTS_PER_CAMERA,
     MERGE_GAP,
     SIGNAL_UPDATED,
+    SS_BACKFILL_SECONDS,
+    SS_POLL_OVERLAP,
     SS_POLL_SECONDS,
+    SS_SETTLE_SECONDS,
     URL_BASE,
 )
 
@@ -250,6 +253,7 @@ class EventManager:
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list[Any] = []
         self._pending_end: dict[int, Any] = {}
+        self._ss_checked: dict[int, float] = {}
 
     # ------------------------------------------------------------ options
     def camera_options(self, camera_id: int) -> dict[str, Any]:
@@ -277,6 +281,10 @@ class EventManager:
                     continue
                 if ev.end is None:  # left open by a restart
                     ev.end = ev.start + 10
+                if ev.source == "ss" and ev.types == ["Recording"]:
+                    # Before 0.4.1, whole 30-minute continuous recordings ended up here as
+                    # events. They are replaced by the motion periods of Surveillance Station.
+                    continue
                 evs.append(ev)
             evs.sort(key=lambda e: e.start, reverse=True)
             self.events[cid] = evs
@@ -297,7 +305,7 @@ class EventManager:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._async_daily, timedelta(hours=6))
         )
-        if any(self.camera_options(cid).get(CONF_SS_EVENTS) for cid in self.cameras):
+        if any(self.ss_events_enabled(cid) for cid in self.cameras):
             self._unsubs.append(
                 async_track_time_interval(
                     self.hass, self._async_poll_ss, timedelta(seconds=SS_POLL_SECONDS)
@@ -466,37 +474,57 @@ class EventManager:
 
     # ------------------------------------------------------------ SS recordings
     async def _async_poll_ss(self, _now: datetime | None = None) -> None:
+        """Import motion/detection periods that Surveillance Station marks on its timeline.
+
+        Works for continuous recordings as well, where motion is only a mark inside the
+        recording, like the markers in DS cam.
+        """
         now = dt_util.utcnow().timestamp()
         for cid in self.cameras:
-            if not self.camera_options(cid).get(CONF_SS_EVENTS):
+            if not self.ss_events_enabled(cid):
                 continue
+            since = self._ss_checked.get(cid, now - SS_BACKFILL_SECONDS)
             try:
-                recs = await self.api.list_recordings(cid, now - 86400, now, limit=100)
+                periods = await self.api.activity_intervals(cid, since - SS_POLL_OVERLAP, now)
             except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("Fetching recordings for camera %s failed: %s", cid, err)
+                _LOGGER.debug("Fetching motion periods for camera %s failed: %s", cid, err)
                 continue
-            known = {ev.rec_id for ev in self.events[cid] if ev.source == "ss"}
+            # merge periods that are close together into one event
+            merged: list[list[Any]] = []
+            for start, end, types in periods:
+                if merged and start - merged[-1][1] <= MERGE_GAP:
+                    merged[-1][1] = max(merged[-1][1], end)
+                    merged[-1][2] = sorted(set(merged[-1][2]) | set(types))
+                else:
+                    merged.append([start, end, list(types)])
+            checked = now
+            known = {ev.id for ev in self.events[cid]}
+            others = [ev for ev in self.events[cid] if ev.source != "ss"]
             added = False
-            for rec in recs:
-                if rec["id"] in known or not rec["stop"]:
+            for start, end, types in merged:
+                if end >= now - SS_SETTLE_SECONDS:
+                    # still going: pick it up complete in a later poll
+                    checked = min(checked, start)
                     continue
-                if rec.get("mode") in CONTINUOUS_MODES or rec.get("reason") in CONTINUOUS_MODES:
+                ev_id = f"{cid}_ss{int(start)}"
+                if ev_id in known or any(ev.id.startswith(f"{cid}_ss") and abs(ev.start - start) < 6 for ev in self.events[cid]):
                     continue
-                ev = SSEvent(
-                    id=f"{cid}_ss{rec['id']}",
-                    camera_id=cid,
-                    start=rec["start"],
-                    end=rec["stop"],
-                    types=["Recording"],
-                    source="ss",
-                    rec_id=rec["id"],
+                # a Home Assistant trigger already covers this moment
+                if any(ev.start - MERGE_GAP <= end and (ev.end or now) + MERGE_GAP >= start for ev in others):
+                    continue
+                self.events[cid].append(
+                    SSEvent(id=ev_id, camera_id=cid, start=start, end=end, types=types, source="ss")
                 )
-                self.events[cid].append(ev)
                 added = True
+            self._ss_checked[cid] = checked
             if added:
                 self.events[cid].sort(key=lambda e: e.start, reverse=True)
                 del self.events[cid][MAX_EVENTS_PER_CAMERA:]
                 self._changed(cid)
+
+    def ss_events_enabled(self, camera_id: int) -> bool:
+        """Surveillance Station motion events: on unless switched off for the camera."""
+        return bool(self.camera_options(camera_id).get(CONF_SS_EVENTS, DEFAULT_SS_EVENTS))
 
     # ------------------------------------------------------------ maintenance
     async def _async_watchdog(self, _now: datetime) -> None:

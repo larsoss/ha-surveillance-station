@@ -42,6 +42,7 @@ from .const import (
     CONF_POST_ROLL,
     CONF_PRE_ROLL,
     CONF_SS_EVENTS,
+    DEFAULT_SS_EVENTS,
     CONF_TRIGGERS,
     CONF_VERIFY_SSL,
     DEFAULT_PORT,
@@ -182,7 +183,7 @@ class SurveillanceStationOptionsFlow(OptionsFlow):
                 CONF_TRIGGERS: user_input.get(CONF_TRIGGERS, []),
                 CONF_PRE_ROLL: int(user_input[CONF_PRE_ROLL]),
                 CONF_POST_ROLL: int(user_input[CONF_POST_ROLL]),
-                CONF_SS_EVENTS: bool(user_input.get(CONF_SS_EVENTS, False)),
+                CONF_SS_EVENTS: bool(user_input.get(CONF_SS_EVENTS, DEFAULT_SS_EVENTS)),
             }
             return self.async_create_entry(data={**self.config_entry.options, CONF_CAMERAS: all_cams})
 
@@ -202,7 +203,7 @@ class SurveillanceStationOptionsFlow(OptionsFlow):
                 ): NumberSelector(
                     NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="s", mode=NumberSelectorMode.BOX)
                 ),
-                vol.Optional(CONF_SS_EVENTS, default=current.get(CONF_SS_EVENTS, False)): BooleanSelector(),
+                vol.Optional(CONF_SS_EVENTS, default=current.get(CONF_SS_EVENTS, DEFAULT_SS_EVENTS)): BooleanSelector(),
             }
         )
         return self.async_show_form(

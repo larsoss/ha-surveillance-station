@@ -24,6 +24,13 @@ API_CAMERA = "SYNO.SurveillanceStation.Camera"
 API_RECORDING = "SYNO.SurveillanceStation.Recording"
 API_EVENT_LEGACY = "SYNO.SurveillanceStation.Event"
 API_PTZ = "SYNO.SurveillanceStation.PTZ"
+API_RECORDING_PICKER = "SYNO.SurveillanceStation.RecordingPicker"
+
+# RecordingPicker.EnumInterval event_map: [count, recording flags, metadata flags] per run of
+# intervals. Flag 1 = recording, 256 = motion; other flags and any metadata flags
+# (camera-side smart detection) also mark activity.
+REC_FLAG_RECORDING = 1
+REC_FLAG_MOTION = 256
 
 PTZ_DIRECTIONS = ("up", "down", "left", "right", "home")
 PTZ_ZOOM = ("in", "out")
@@ -110,6 +117,36 @@ def normalize_recording(raw: dict[str, Any]) -> dict[str, Any]:
         "status": raw.get("status"),
         "mount_id": raw.get("mountId"),
     }
+
+
+def parse_event_map(
+    event_map: list[Any], start: float, interval: int, convert: Any = None
+) -> list[tuple[float, float, list[str]]]:
+    """Turn a run-length event_map into (start, end, types) periods of activity."""
+    out: list[tuple[float, float, list[str]]] = []
+    t = float(start)
+    for run in event_map:
+        try:
+            count, flags, meta = int(run[0]), int(run[1]), int(run[2]) if len(run) > 2 else 0
+        except (TypeError, ValueError, IndexError):
+            continue
+        length = count * interval
+        types: list[str] = []
+        if flags & REC_FLAG_MOTION:
+            types.append("Motion")
+        if flags & ~(REC_FLAG_RECORDING | REC_FLAG_MOTION):
+            types.append("Alarm")
+        if meta:
+            types.append("Detection")
+        if types:
+            if out and abs(out[-1][1] - t) < 0.5 and out[-1][2] == types:
+                out[-1] = (out[-1][0], t + length, types)
+            else:
+                out.append((t, t + length, types))
+        t += length
+    if convert:
+        out = [(convert(a), convert(b), ty) for a, b, ty in out]
+    return out
 
 
 class SurveillanceStationApi:
@@ -359,6 +396,39 @@ class SurveillanceStationApi:
             except aiohttp.ClientError as err:
                 raise _connection_error(err) from None
         raise SurveillanceStationError("GetSnapshot failed")
+
+    # --------------------------------------------------------------- activity
+    async def activity_intervals(
+        self, camera_id: int, from_ts: float, to_ts: float, interval: int = 5
+    ) -> list[tuple[float, float, list[str]]]:
+        """Motion/detection periods of a camera, as Surveillance Station marks them on its timeline.
+
+        This also covers continuous recordings, where motion is only a mark inside the
+        recording. Times in and out are Home Assistant timestamps.
+        """
+        start = int(self.to_nas_time(from_ts))
+        end = int(self.to_nas_time(to_ts))
+        data = await self.request(
+            API_RECORDING_PICKER,
+            "EnumInterval",
+            1,
+            **{
+                "from": start,
+                "to": end,
+                "content": f'[{{"dsId":0,"archId":0,"mountId":0,"camList":[{int(camera_id)}]}}]',
+                "recording": "false",
+                "blStartTimeAsc": "true",
+                "blGetMetaMap": "true",
+                "interval": interval,
+                "blExcludeC2": "true",
+            },
+        )
+        event_map: list[Any] = []
+        for group in data.get("cameras", []):
+            for cam in group if isinstance(group, list) else [group]:
+                if int(cam.get("camera_id", -1)) == int(camera_id):
+                    event_map = cam.get("event_map") or []
+        return parse_event_map(event_map, start, interval, self.from_nas_time)
 
     # --------------------------------------------------------------- PTZ
     async def ptz_move(self, camera_id: int, direction: str, move_type: str = "Start", speed: int = 3) -> None:

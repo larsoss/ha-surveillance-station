@@ -5,6 +5,15 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+### Fixed
+- Cameras that record continuously showed no events, while DS cam did show motion. The integration now imports the motion and detection marks of Surveillance Station's own timeline (`SYNO.SurveillanceStation.RecordingPicker`), so these cameras get events, a *Last event* and blue blocks on the timeline without any extra sensor. Moments already covered by a trigger sensor are not added twice.
+- With *Surveillance Station events* on, every 30-minute piece of a continuous recording showed up as a separate event. These events are removed at start-up and no longer created.
+
+### Changed
+- The option *Motion and detection events from Surveillance Station* is on by default for every camera (switch it off per camera under **Configure**).
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
@@ -62,7 +71,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.3...v0.3.4

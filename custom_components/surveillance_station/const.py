@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "surveillance_station"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_CAMERAS = "cameras"
@@ -27,6 +27,10 @@ KEEP_DAYS = 30  # days to keep events + thumbnails
 MAX_EVENTS_PER_CAMERA = 500
 ATTR_EVENTS_COUNT = 20  # events in the sensor attributes
 SS_POLL_SECONDS = 60
+SS_BACKFILL_SECONDS = 24 * 3600  # s: motion history imported at start-up
+SS_POLL_OVERLAP = 120  # s: look back a bit further on every poll
+SS_SETTLE_SECONDS = 30  # s: a motion period counts as finished this long after its last mark
+DEFAULT_SS_EVENTS = True
 
 # NAS clock check: repair issue when the NAS clock differs more than this from Home Assistant
 CLOCK_ISSUE_SECONDS = 60
@@ -40,7 +44,6 @@ CLIP_CACHE_MAX_AGE = 15 * 60  # s
 
 # Recording modes treated as "continuous" (mode/reason field).
 # Check with the surveillance_station.list_recordings service.
-CONTINUOUS_MODES = {1}
 
 EVENT_NAME = f"{DOMAIN}_event"
 SIGNAL_UPDATED = f"{DOMAIN}_updated_{{}}"  # format with entry_id

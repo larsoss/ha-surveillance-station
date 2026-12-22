@@ -52,7 +52,7 @@
           "triggers": "Trigger-sensoren",
           "pre_roll": "Voorloop",
           "post_roll": "Naloop",
-          "ss_events": "Ook gebeurtenisopnames van Surveillance Station tonen (experimenteel)"
+          "ss_events": "Bewegings- en detectiegebeurtenissen van Surveillance Station (zoals in DS cam)"
         },
         "data_description": {
           "pre_roll": "Aantal seconden vóór de gebeurtenis waarop de clip begint.",

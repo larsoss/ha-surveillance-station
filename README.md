@@ -29,6 +29,7 @@ Home Assistant does **not** record anything itself and does not store copies of 
   - full screen button (or double-tap the video); on iPhone recordings open in the native player
   - loaded automatically, no dashboard resource needed
 - **Events from your own sensors**: pick binary sensors per camera (for example the person/visitor/pet sensors of a Reolink camera). Their history becomes the blue blocks on the timeline, so events from *before* you installed the integration show up as far back as your recorder goes.
+- **Motion events from Surveillance Station**: the motion and detection marks that Surveillance Station puts on its own timeline (the markers you see in DS cam) become events too, also for cameras that record continuously. This is on by default and works without any extra sensor.
 - **Entities per camera**
   - `sensor.<camera>_last_event`: time of the last event, with `types`, `duration`, `active`, `clip`, `thumbnail` and a list of recent `events`
   - `image.<camera>_last_event`: thumbnail of the last event
@@ -89,7 +90,7 @@ All cameras of Surveillance Station are added as devices.
 | Trigger sensors | Binary sensors that start an event, e.g. `binary_sensor.front_door_person`, `binary_sensor.front_door_visitor` |
 | Pre-roll | Seconds before the event that *Last/Next event* and clips start (default 5) |
 | Post-roll | Seconds after the event that a clip ends (default 5) |
-| Surveillance Station event recordings | Experimental: also show recordings that Surveillance Station made in event mode |
+| Motion and detection events from Surveillance Station | On by default: import the motion/detection marks of Surveillance Station as events (checked every minute, the last 24 hours at start-up). Moments already covered by a trigger sensor are not added twice |
 
 Sensors that switch on within 20 seconds of each other are merged into one event.
 
@@ -155,7 +156,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 | What | Where it comes from |
 |---|---|
 | Grey blocks | `SYNO.SurveillanceStation.Event` list of recordings |
-| Blue blocks | Recorder history of your trigger sensors + events stored by the integration |
+| Blue blocks | Recorder history of your trigger sensors, motion/detection marks of Surveillance Station (`SYNO.SurveillanceStation.RecordingPicker`) and events stored by the integration |
 | Playback | `SYNO.SurveillanceStation.Recording` download with an offset, cut to the requested piece |
 | Live view | Your camera entity in Home Assistant |
 
@@ -169,7 +170,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 
 - **"Custom element doesn't exist: surveillance-station-card"**: reload the page with Ctrl+Shift+R, or clear the frontend cache in the companion app.
 - **"No recording at this time"**: the camera was not recording at that moment, or the account lacks playback/download permission.
-- **No blue blocks**: no trigger sensors are configured for the camera, or the recorder does not keep their history.
+- **No blue blocks**: Surveillance Station did not detect motion (check motion detection under **IP camera → Edit → Event detection**), the option *Motion and detection events from Surveillance Station* is off for the camera, or no trigger sensors are configured.
 - **Playback stops after every piece in the Companion app, or only shows a play button**: the app's built-in browser blocks autoplay with sound until you tap the video. Since 0.4.0 the card reuses one video element and falls back to muted playback with a *Tap for sound* button, so pieces keep playing. On older versions, set `muted: true` on the card.
 - **Playback shows a different time than the one you picked on the timeline**: Surveillance Station stamps recordings with the clock of the NAS. When that clock drifts (for example because the NAS cannot reach its NTP server), the timeline and the video no longer match. The integration compares the NAS clock with Home Assistant every 15 minutes, corrects timestamps when they differ by more than 10 seconds, and shows a repair issue under **Settings → System → Repairs** from a difference of one minute. Fix the cause in DSM under **Control Panel → Regional Options → Time** (enable **Synchronize with NTP server**). The measured difference is also in the diagnostics download.
 - **Debug logging**:

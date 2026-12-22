@@ -52,7 +52,7 @@
           "triggers": "Trigger sensors",
           "pre_roll": "Pre-roll",
           "post_roll": "Post-roll",
-          "ss_events": "Also show Surveillance Station event recordings (experimental)"
+          "ss_events": "Motion and detection events from Surveillance Station (as in DS cam)"
         },
         "data_description": {
           "pre_roll": "Seconds before the event that the clip starts.",
