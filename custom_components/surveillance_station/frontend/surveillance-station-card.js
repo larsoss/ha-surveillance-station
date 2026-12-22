@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.3.4";
+const SS_CARD_VERSION = "0.4.0";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -22,6 +22,17 @@ const SS_EN = {
   fetching: "Fetching recording…",
   no_recording: "No recording at this time",
   not_found: "{entity} not found",
+  unmute: "Tap for sound",
+  reset_zoom: "Reset zoom",
+  ptz_up: "Up",
+  ptz_down: "Down",
+  ptz_left: "Left",
+  ptz_right: "Right",
+  ptz_home: "Home position",
+  ptz_zoom_in: "Zoom in (camera)",
+  ptz_zoom_out: "Zoom out (camera)",
+  ptz_preset: "Preset…",
+  ptz_failed: "PTZ command failed",
   days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
 };
 const SS_BASE = new URL(".", import.meta.url).pathname;
@@ -71,6 +82,12 @@ const ICONS = {
   minus: "M19 13H5v-2h14v2z",
   fullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
   exitFullscreen: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
+  volumeOff: "M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z",
+  up: "M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z",
+  down: "M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z",
+  left: "M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z",
+  right: "M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z",
+  home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
 };
 const svg = (p) => `<svg viewBox="0 0 24 24"><path d="${p}"/></svg>`;
 
@@ -85,6 +102,7 @@ class SurveillanceStationCard extends HTMLElement {
       chunk: 60,
       ...config,
       muted: config.muted ?? config.gedempt ?? false,
+      ptz: config.ptz ?? true,
       transparent: config.transparent ?? config.transparant ?? false,
       aspect_ratio: config.aspect_ratio ?? config.verhouding ?? "4 / 3",
     };
@@ -97,6 +115,8 @@ class SurveillanceStationCard extends HTMLElement {
     this._cursor = Date.now() / 1000;
     this._signed = new Map();
     this._speed = 1;
+    this._z = { s: 1, x: 0, y: 0 };
+    this._pv = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._built = false;
   }
@@ -127,6 +147,7 @@ class SurveillanceStationCard extends HTMLElement {
       return;
     }
     this._entryId = st.attributes.entry_id;
+    this._updatePtz();
     this._cameraId = st.attributes.camera_id;
     const evKey = `${st.attributes.event_id}|${st.attributes.active}`;
     if (first || evKey !== this._evKey) {
@@ -152,6 +173,7 @@ class SurveillanceStationCard extends HTMLElement {
     this._tailTimer = setInterval(() => this._refreshTail(), 30000);
     this._ro = new ResizeObserver(() => this._draw());
     if (this._canvas) this._ro.observe(this._canvas);
+    if (this._ro2 && this._stage) this._ro2.observe(this._stage);
   }
 
   disconnectedCallback() {
@@ -162,7 +184,8 @@ class SurveillanceStationCard extends HTMLElement {
     clearInterval(this._timer);
     clearInterval(this._tailTimer);
     if (this._ro) this._ro.disconnect();
-    if (this._video) this._video.pause();
+    if (this._pv) this._pv.pause();
+    if (this._ro2) this._ro2.disconnect();
   }
 
   getCardSize() {
@@ -183,6 +206,7 @@ class SurveillanceStationCard extends HTMLElement {
   // ------------------------------------------------------------ build
   _build() {
     this._built = true;
+    this._z = { s: 1, x: 0, y: 0 };
     const c = this._config;
     const T = this._t;
     const glass = c.transparent ? "ha-card{background:none;box-shadow:none;border:none;}" : "";
@@ -194,7 +218,22 @@ class SurveillanceStationCard extends HTMLElement {
         .title{font-weight:600;font-size:16px;}
         .sub{font-size:12px;color:var(--secondary-text-color);}
         .stage{position:relative;aspect-ratio:${c.aspect_ratio};background:#000;margin:0 12px;border-radius:var(--ha-card-border-radius,16px);overflow:hidden;}
-        .stage video,.stage img,.stage ha-camera-stream{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;}
+        .stage{touch-action:pan-y;user-select:none;-webkit-user-select:none;}
+        .stage.zoomed{touch-action:none;cursor:grab;}
+        .view{position:absolute;inset:0;transform-origin:0 0;will-change:transform;}
+        .view video,.view img,.view ha-camera-stream{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;}
+        .view video[hidden]{display:none;}
+        .ovl{position:absolute;z-index:3;border:none;cursor:pointer;color:#fff;background:rgba(0,0,0,.55);font:600 12px system-ui,sans-serif;}
+        .ovl[hidden]{display:none;}
+        .unmute{left:50%;bottom:12px;transform:translateX(-50%);border-radius:18px;padding:7px 14px;display:flex;align-items:center;gap:6px;}
+        .unmute svg{width:18px;height:18px;fill:currentColor;}
+        .zoomind{right:10px;bottom:10px;border-radius:10px;padding:3px 9px;}
+        .ptz{position:absolute;z-index:3;left:10px;bottom:10px;display:grid;grid-template-columns:repeat(3,34px);grid-template-rows:repeat(3,34px);gap:3px;}
+        .ptz[hidden]{display:none;}
+        .ptz button{border:none;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font:700 16px system-ui,sans-serif;}
+        .ptz button svg{width:22px;height:22px;fill:currentColor;}
+        .ptz select{grid-column:1 / span 3;border:none;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;font:12px system-ui,sans-serif;height:28px;}
+        .ptz.with-presets{grid-template-rows:repeat(3,34px) 28px;}
         .stage.pseudo-fs{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;aspect-ratio:auto;}
         .stage:fullscreen{border-radius:0;aspect-ratio:auto;}
         .fsbtn{position:absolute;top:8px;right:8px;z-index:3;width:36px;height:36px;border:none;border-radius:50%;cursor:pointer;
@@ -203,6 +242,7 @@ class SurveillanceStationCard extends HTMLElement {
         .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#ccc;font-size:14px;}
         .badge{position:absolute;top:10px;left:10px;padding:3px 9px;border-radius:10px;font-size:12px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);z-index:2;}
         .badge.live{background:#e53935;}
+        .msg[hidden],.badge[hidden]{display:none;}
         .bar{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;}
         .bar .sp{flex:1;}
         .btn{border:none;border-radius:8px;padding:6px 10px;min-width:36px;height:32px;cursor:pointer;font-size:13px;font-weight:600;
@@ -226,7 +266,25 @@ class SurveillanceStationCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="head"><div class="title">${ssEsc(c.title || T.title)}</div><div class="sub"></div></div>
-        <div class="stage"><div class="msg">${ssEsc(T.loading)}</div></div>
+        <div class="stage">
+          <div class="view"></div>
+          <div class="badge" hidden></div>
+          <div class="msg">${ssEsc(T.loading)}</div>
+          <button class="ovl unmute" hidden>${svg(ICONS.volumeOff)}<span>${ssEsc(T.unmute)}</span></button>
+          <button class="ovl zoomind" hidden title="${ssEsc(T.reset_zoom)}"></button>
+          <div class="ptz" hidden>
+            <button class="pz-zi" data-dir="zoom_in" title="${ssEsc(T.ptz_zoom_in)}">+</button>
+            <button data-dir="up" title="${ssEsc(T.ptz_up)}">${svg(ICONS.up)}</button>
+            <button class="pz-zo" data-dir="zoom_out" title="${ssEsc(T.ptz_zoom_out)}">−</button>
+            <button data-dir="left" title="${ssEsc(T.ptz_left)}">${svg(ICONS.left)}</button>
+            <button data-dir="home" title="${ssEsc(T.ptz_home)}">${svg(ICONS.home)}</button>
+            <button data-dir="right" title="${ssEsc(T.ptz_right)}">${svg(ICONS.right)}</button>
+            <span></span>
+            <button data-dir="down" title="${ssEsc(T.ptz_down)}">${svg(ICONS.down)}</button>
+            <span></span>
+            <select hidden></select>
+          </div>
+        </div>
         <div class="bar">
           <button class="btn play" title="${ssEsc(T.play_pause)}">${svg(ICONS.play)}</button>
           <button class="btn speed" title="${ssEsc(T.speed)}">1.0x</button>
@@ -246,6 +304,28 @@ class SurveillanceStationCard extends HTMLElement {
       </ha-card>`;
     const $ = (s) => this.shadowRoot.querySelector(s);
     this._stage = $(".stage");
+    this._view = $(".view");
+    this._badge = $(".badge");
+    this._msg = $(".msg");
+    this._unmute = $(".unmute");
+    this._zoomInd = $(".zoomind");
+    this._ptz = $(".ptz");
+    if (this._pv) this._view.appendChild(this._pv);
+    this._unmute.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this._userUnmuted = true;
+      this._unmute.hidden = true;
+      if (this._pv) {
+        this._pv.muted = false;
+        this._pv.play().catch(() => {});
+      }
+    });
+    this._zoomInd.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this._resetZoom();
+    });
+    this._bindPtz();
+    this._bindStageZoom();
     this._canvas = $("canvas");
     this._bubble = $(".bubble");
     this._sub = $(".sub");
@@ -259,7 +339,12 @@ class SurveillanceStationCard extends HTMLElement {
     this._btnSpeed.addEventListener("click", () => this._cycleSpeed());
     this._btnLive.addEventListener("click", () => this._goLive());
     $(".fs").addEventListener("click", () => this._toggleFullscreen());
-    this._stage.addEventListener("dblclick", () => this._toggleFullscreen());
+    this._stage.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest && ev.target.closest(".ovl,.ptz,.fsbtn")) return;
+      // zoomed in: double-click/double-tap resets the zoom, otherwise it toggles full screen
+      if (this._z.s > 1.01) this._resetZoom();
+      else this._toggleFullscreen();
+    });
     $(".zoomin").addEventListener("click", () => this._zoom(-1));
     $(".zoomout").addEventListener("click", () => this._zoom(1));
     $(".prev").addEventListener("click", () => this._jumpEvent(-1));
@@ -347,20 +432,48 @@ class SurveillanceStationCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------ view
+  _showMsg(text) {
+    if (!this._msg) return;
+    this._msg.textContent = text || "";
+    this._msg.hidden = !text;
+  }
+
+  _setBadge(text, live = false) {
+    if (!this._badge) return;
+    this._badge.textContent = text || "";
+    this._badge.hidden = !text;
+    this._badge.classList.toggle("live", live);
+  }
+
   _setMsg(text) {
     this._stopVideo();
-    this._stage.innerHTML = `<div class="msg">${ssEsc(text)}</div>`;
+    this._setBadge("");
+    this._showMsg(text);
+    this._updatePtz();
     this._updateFsButton();
   }
 
-  _stopVideo() {
-    if (this._video) {
-      this._video.pause();
-      this._video.removeAttribute("src");
-      this._video.load();
-      this._video = null;
+  _clearLive() {
+    if (!this._view) return;
+    for (const el of [...this._view.children]) {
+      if (el !== this._pv) el.remove();
     }
     this._liveEl = null;
+  }
+
+  _stopVideo() {
+    // The <video> element stays: browsers (and the Companion app) only allow
+    // autoplay with sound on an element the user has already started.
+    if (this._pv) {
+      this._pv.pause();
+      this._pv.removeAttribute("src");
+      this._pv.load();
+      this._pv.hidden = true;
+    }
+    this._video = null;
+    this._curUrl = null;
+    if (this._unmute) this._unmute.hidden = true;
+    this._clearLive();
   }
 
   _goLive() {
@@ -370,9 +483,10 @@ class SurveillanceStationCard extends HTMLElement {
     this._stopVideo();
     this._mode = "live";
     this._cursor = Date.now() / 1000;
-    this._stage.innerHTML = `<div class="badge live">● ${ssEsc(this._t.live)}</div>`;
+    this._setBadge(`● ${this._t.live}`, true);
+    this._showMsg("");
     if (!stateObj) {
-      this._stage.insertAdjacentHTML("beforeend", `<div class="msg">${ssEsc(this._t.not_found.replace("{entity}", ent))}</div>`);
+      this._showMsg(this._t.not_found.replace("{entity}", ent));
     } else if (customElements.get("ha-camera-stream")) {
       const el = document.createElement("ha-camera-stream");
       el.hass = this._hass;
@@ -380,22 +494,101 @@ class SurveillanceStationCard extends HTMLElement {
       el.muted = true;
       el.controls = false;
       el.allowExoPlayer = true;
-      this._stage.appendChild(el);
+      this._view.appendChild(el);
       this._liveEl = el;
     } else {
       const img = document.createElement("img");
       img.src = `/api/camera_proxy_stream/${ent}?token=${stateObj.attributes.access_token}`;
-      this._stage.appendChild(img);
+      this._view.appendChild(img);
     }
     this._btnLive.classList.remove("off");
     this._btnPlay.innerHTML = svg(ICONS.pause);
     this._btnPlay.disabled = true;
     this._btnSpeed.disabled = true;
+    this._updatePtz();
     this._updateFsButton();
     this._draw();
   }
 
-  async _playAt(t) {
+  _ensureVideo() {
+    if (this._pv) {
+      if (this._view && this._pv.parentNode !== this._view) this._view.appendChild(this._pv);
+      return this._pv;
+    }
+    const video = document.createElement("video");
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.preload = "auto";
+    video.muted = !!this._config.muted;
+    video.hidden = true;
+    video.addEventListener("loadedmetadata", () => {
+      video.playbackRate = this._speed;
+      this._showMsg("");
+    });
+    video.addEventListener("timeupdate", () => {
+      if (this._dragging || !this._video) return;
+      this._cursor = this._chunkStart + video.currentTime;
+      this._draw();
+      // let the server prepare the next piece
+      if (!this._prefetched && video.duration && video.currentTime > video.duration * 0.6) {
+        this._prefetched = true;
+        const next = this._chunkStart + video.duration;
+        if (next < Date.now() / 1000 - 15) {
+          this._sign(this._playPath(next)).then((u) => fetch(u, { headers: { Range: "bytes=0-0" } })).catch(() => {});
+        }
+      }
+    });
+    video.addEventListener("play", () => (this._btnPlay.innerHTML = svg(ICONS.pause)));
+    video.addEventListener("pause", () => (this._btnPlay.innerHTML = svg(ICONS.play)));
+    video.addEventListener("ended", () => {
+      if (this._mode !== "playback" || !this._video) return;
+      this._prefetched = false;
+      this._playAt(this._chunkStart + (video.duration || this._config.chunk), true);
+    });
+    video.addEventListener("error", async () => {
+      const url = this._curUrl;
+      if (!url || !video.getAttribute("src")) return;
+      const t = this._chunkStart;
+      let text = this._t.no_recording;
+      try {
+        const r = await fetch(url, { headers: { Range: "bytes=0-0" } });
+        const ct = r.headers.get("content-type") || "";
+        if (!r.ok && ct.startsWith("text/plain")) {
+          const body = (await r.text()).trim();
+          if (body && body.length < 200) text = body;
+        }
+      } catch (e) { /* ignore */ }
+      if (url !== this._curUrl) return;
+      video.hidden = true;
+      this._setBadge(`${ssDate(t, this._t.days)}${ssClock(t)}`);
+      this._showMsg(text);
+      this._btnPlay.innerHTML = svg(ICONS.play);
+    });
+    this._pv = video;
+    if (this._view) this._view.appendChild(video);
+    return video;
+  }
+
+  async _startVideo(video) {
+    try {
+      await video.play();
+    } catch (err) {
+      if (err && err.name === "NotAllowedError" && !video.muted) {
+        // The Companion app and some browsers block autoplay with sound: play muted
+        // and offer a button to turn the sound back on.
+        video.muted = true;
+        if (this._unmute) this._unmute.hidden = false;
+        try {
+          await video.play();
+          return;
+        } catch (e) { /* fall through */ }
+      }
+      if (err && err.name === "NotAllowedError") this._btnPlay.innerHTML = svg(ICONS.play);
+    }
+  }
+
+  async _playAt(t, continued = false) {
     if (this._entryId === undefined) return;
     const now = Date.now() / 1000;
     if (t >= now - 5) {
@@ -412,8 +605,16 @@ class SurveillanceStationCard extends HTMLElement {
     this._loadAround(t);
     this._draw();
     const token = (this._playToken = (this._playToken || 0) + 1);
-    this._stopVideo();
-    this._stage.innerHTML = `<div class="badge">${ssDate(t, this._t.days)}${ssClock(t)}</div><div class="msg">${ssEsc(this._t.fetching)}</div>`;
+    this._clearLive();
+    this._updatePtz();
+    const video = this._ensureVideo();
+    video.pause();
+    this._setBadge(`${ssDate(t, this._t.days)}${ssClock(t)}`);
+    // between chunks the last frame stays visible instead of a message
+    if (!continued) {
+      video.hidden = true;
+      this._showMsg(this._t.fetching);
+    }
     let url;
     try {
       url = await this._sign(this._playPath(this._chunkStart));
@@ -421,56 +622,153 @@ class SurveillanceStationCard extends HTMLElement {
       return this._setMsg(this._t.sign_failed);
     }
     if (token !== this._playToken) return;
-    const video = document.createElement("video");
-    video.playsInline = true;
-    video.setAttribute("playsinline", "");
-    video.autoplay = true;
-    video.muted = !!this._config.muted;
+    if (!this._config.muted && this._userUnmuted) video.muted = false;
+    this._curUrl = url;
+    this._video = video;
+    this._prefetched = false;
     video.playbackRate = this._speed;
     video.src = url;
-    video.addEventListener("loadedmetadata", () => {
-      video.playbackRate = this._speed;
-      const msg = this._stage.querySelector(".msg");
-      if (msg) msg.remove();
-    });
-    video.addEventListener("timeupdate", () => {
-      if (this._dragging || token !== this._playToken) return;
-      this._cursor = this._chunkStart + video.currentTime;
-      this._draw();
-      // let the server prepare the next piece
-      if (!this._prefetched && video.duration && video.currentTime > video.duration * 0.6) {
-        this._prefetched = true;
-        const next = this._chunkStart + video.duration;
-        if (next < Date.now() / 1000 - 15) {
-          this._sign(this._playPath(next)).then((u) => fetch(u, { headers: { Range: "bytes=0-0" } })).catch(() => {});
-        }
+    video.hidden = false;
+    this._updateFsButton();
+    this._startVideo(video);
+  }
+
+  // ------------------------------------------------------------ digital zoom
+  _applyZoom() {
+    const z = this._z;
+    const w = this._stage.clientWidth || 1;
+    const h = this._stage.clientHeight || 1;
+    z.s = Math.min(8, Math.max(1, z.s));
+    z.x = Math.min(0, Math.max(w - w * z.s, z.x));
+    z.y = Math.min(0, Math.max(h - h * z.s, z.y));
+    const zoomed = z.s > 1.01;
+    this._view.style.transform = zoomed ? `translate(${z.x}px, ${z.y}px) scale(${z.s})` : "";
+    this._stage.classList.toggle("zoomed", zoomed);
+    this._zoomInd.hidden = !zoomed;
+    this._zoomInd.textContent = `${z.s.toFixed(1)}× ✕`;
+  }
+
+  _zoomAt(factor, cx, cy) {
+    // cx/cy: point in stage pixels that stays in place
+    const z = this._z;
+    const s = Math.min(8, Math.max(1, z.s * factor));
+    const k = s / z.s;
+    z.x = cx - (cx - z.x) * k;
+    z.y = cy - (cy - z.y) * k;
+    z.s = s;
+    this._applyZoom();
+  }
+
+  _resetZoom() {
+    this._z = { s: 1, x: 0, y: 0 };
+    this._applyZoom();
+  }
+
+  _bindStageZoom() {
+    const st = this._stage;
+    const pts = new Map();
+    let pinch = null;
+    let pan = null;
+    const local = (ev) => {
+      const r = st.getBoundingClientRect();
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+    };
+    const skip = (ev) => ev.target.closest && ev.target.closest(".ovl,.ptz,.fsbtn");
+    st.addEventListener(
+      "wheel",
+      (ev) => {
+        // full screen, Ctrl (trackpad pinch) or already zoomed: zoom instead of scrolling the page
+        if (!(this._isFullscreen() || ev.ctrlKey || this._z.s > 1.01)) return;
+        ev.preventDefault();
+        const p = local(ev);
+        // trackpad pinch sends small deltas, a mouse wheel notch ~100: cap each step
+        const dy = Math.max(-50, Math.min(50, ev.deltaY));
+        this._zoomAt(Math.exp(-dy * 0.01), p.x, p.y);
+      },
+      { passive: false }
+    );
+    st.addEventListener("pointerdown", (ev) => {
+      if (skip(ev)) return;
+      pts.set(ev.pointerId, local(ev));
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+        pan = null;
+      } else if (pts.size === 1 && this._z.s > 1.01) {
+        const p = local(ev);
+        pan = { x: p.x, y: p.y, zx: this._z.x, zy: this._z.y };
+        st.setPointerCapture?.(ev.pointerId);
       }
     });
-    video.addEventListener("play", () => (this._btnPlay.innerHTML = svg(ICONS.pause)));
-    video.addEventListener("pause", () => (this._btnPlay.innerHTML = svg(ICONS.play)));
-    video.addEventListener("ended", () => {
-      if (token !== this._playToken) return;
-      this._prefetched = false;
-      this._playAt(this._chunkStart + (video.duration || this._config.chunk));
+    st.addEventListener("pointermove", (ev) => {
+      if (!pts.has(ev.pointerId)) return;
+      pts.set(ev.pointerId, local(ev));
+      if (pinch && pts.size >= 2) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        this._zoomAt(d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        pinch.d = d;
+        ev.preventDefault();
+      } else if (pan) {
+        const p = local(ev);
+        this._z.x = pan.zx + (p.x - pan.x);
+        this._z.y = pan.zy + (p.y - pan.y);
+        this._applyZoom();
+      }
     });
-    video.addEventListener("error", async () => {
-      if (token !== this._playToken) return;
-      let text = this._t.no_recording;
-      try {
-        const r = await fetch(url, { headers: { Range: "bytes=0-0" } });
-        const ct = r.headers.get("content-type") || "";
-        if (!r.ok && ct.startsWith("text/plain")) {
-          const body = (await r.text()).trim();
-          if (body && body.length < 200) text = body;
-        }
-      } catch (e) { /* ignore */ }
-      this._stage.innerHTML = `<div class="badge">${ssDate(t, this._t.days)}${ssClock(t)}</div><div class="msg">${ssEsc(text)}</div>`;
-      this._btnPlay.innerHTML = svg(ICONS.play);
+    const up = (ev) => {
+      pts.delete(ev.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) pan = null;
+    };
+    st.addEventListener("pointerup", up);
+    st.addEventListener("pointercancel", up);
+    this._ro2 = new ResizeObserver(() => this._applyZoom());
+    this._ro2.observe(st);
+  }
+
+  // ------------------------------------------------------------ PTZ
+  _bindPtz() {
+    for (const btn of this._ptz.querySelectorAll("button[data-dir]")) {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this._ptzCall("ptz_move", { direction: btn.dataset.dir });
+      });
+      btn.addEventListener("dblclick", (ev) => ev.stopPropagation());
+    }
+    const sel = this._ptz.querySelector("select");
+    sel.addEventListener("change", () => {
+      if (sel.value) this._ptzCall("ptz_goto_preset", { preset: sel.value });
+      sel.value = "";
     });
-    this._prefetched = false;
-    this._stage.appendChild(video);
-    this._video = video;
-    this._updateFsButton();
+  }
+
+  async _ptzCall(service, data) {
+    try {
+      await this._hass.callService("surveillance_station", service, { camera: String(this._cameraId), ...data });
+    } catch (err) {
+      console.warn("surveillance-station-card", err);
+      this._sub.textContent = `${this._t.ptz_failed}: ${err.message || err}`;
+    }
+  }
+
+  _updatePtz() {
+    if (!this._ptz || !this._hass) return;
+    const st = this._hass.states[this._config.entity];
+    const show = this._config.ptz !== false && this._mode === "live" && !!st?.attributes?.ptz;
+    this._ptz.hidden = !show;
+    if (!show) return;
+    const presets = st.attributes.ptz_presets || [];
+    const sel = this._ptz.querySelector("select");
+    const key = presets.join("|");
+    if (sel.dataset.key !== key) {
+      sel.dataset.key = key;
+      sel.innerHTML =
+        `<option value="">${ssEsc(this._t.ptz_preset)}</option>` +
+        presets.map((p) => `<option value="${ssEsc(p)}">${ssEsc(p)}</option>`).join("");
+    }
+    sel.hidden = presets.length === 0;
+    this._ptz.classList.toggle("with-presets", presets.length > 0);
   }
 
   _isFullscreen() {
@@ -539,7 +837,7 @@ class SurveillanceStationCard extends HTMLElement {
   _togglePlay() {
     if (this._mode !== "playback") return this._playAt(this._cursor);
     if (!this._video) return this._playAt(this._cursor);
-    if (this._video.paused) this._video.play();
+    if (this._video.paused) this._startVideo(this._video);
     else this._video.pause();
   }
 

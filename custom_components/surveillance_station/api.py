@@ -23,6 +23,10 @@ API_AUTH = "SYNO.API.Auth"
 API_CAMERA = "SYNO.SurveillanceStation.Camera"
 API_RECORDING = "SYNO.SurveillanceStation.Recording"
 API_EVENT_LEGACY = "SYNO.SurveillanceStation.Event"
+API_PTZ = "SYNO.SurveillanceStation.PTZ"
+
+PTZ_DIRECTIONS = ("up", "down", "left", "right", "home")
+PTZ_ZOOM = ("in", "out")
 
 # Session expired / invalid -> log in again
 SESSION_ERRORS = {105, 106, 107, 119}
@@ -325,6 +329,10 @@ class SurveillanceStationApi:
                     "vendor": cam.get("vendor"),
                     "model": cam.get("model"),
                     "enabled": cam.get("enabled", True),
+                    # ptzCap is a bit mask of what the camera can do (0 = no PTZ)
+                    "ptz": bool(cam.get("ptzCap")) and cam.get("enablePtzControl", True) is not False,
+                    "ptz_cap": int(cam.get("ptzCap") or 0),
+                    "preset_count": int(cam.get("presetNum") or 0),
                 }
             )
         return cameras
@@ -351,6 +359,34 @@ class SurveillanceStationApi:
             except aiohttp.ClientError as err:
                 raise _connection_error(err) from None
         raise SurveillanceStationError("GetSnapshot failed")
+
+    # --------------------------------------------------------------- PTZ
+    async def ptz_move(self, camera_id: int, direction: str, move_type: str = "Start", speed: int = 3) -> None:
+        """Pan/tilt ("up", "down", "left", "right") or return to the home position ("home")."""
+        if direction not in PTZ_DIRECTIONS:
+            raise SurveillanceStationError(f"Unknown PTZ direction {direction}")
+        params: dict[str, Any] = {"cameraId": camera_id, "direction": direction, "speed": speed}
+        if direction != "home":
+            params["moveType"] = move_type
+        await self.request(API_PTZ, "Move", 3, **params)
+
+    async def ptz_zoom(self, camera_id: int, control: str, move_type: str = "Start") -> None:
+        """Optical zoom in or out."""
+        if control not in PTZ_ZOOM:
+            raise SurveillanceStationError(f"Unknown PTZ zoom control {control}")
+        await self.request(API_PTZ, "Zoom", 3, cameraId=camera_id, control=control, moveType=move_type)
+
+    async def ptz_presets(self, camera_id: int) -> list[dict[str, Any]]:
+        """Presets of a camera as [{"id": .., "name": ..}]."""
+        data = await self.request(API_PTZ, "ListPreset", 1, cameraId=camera_id)
+        return [
+            {"id": int(p["id"]), "name": str(p.get("name") or p["id"])}
+            for p in data.get("presets", [])
+            if "id" in p
+        ]
+
+    async def ptz_go_preset(self, camera_id: int, preset_id: int) -> None:
+        await self.request(API_PTZ, "GoPreset", 1, cameraId=camera_id, presetId=preset_id)
 
     # --------------------------------------------------------------- recordings
     def _recording_api(self) -> str:

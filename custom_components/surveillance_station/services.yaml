@@ -34,3 +34,43 @@ api_call:
     params:
       selector:
         object:
+ptz_move:
+  fields:
+    camera:
+      required: true
+      example: Driveway
+      selector:
+        text:
+    direction:
+      required: true
+      selector:
+        select:
+          translation_key: ptz_direction
+          options:
+            - up
+            - down
+            - left
+            - right
+            - home
+            - zoom_in
+            - zoom_out
+    duration:
+      default: 0.5
+      selector:
+        number:
+          min: 0.1
+          max: 5
+          step: 0.1
+          unit_of_measurement: s
+ptz_goto_preset:
+  fields:
+    camera:
+      required: true
+      example: Driveway
+      selector:
+        text:
+    preset:
+      required: true
+      example: Gate
+      selector:
+        text:

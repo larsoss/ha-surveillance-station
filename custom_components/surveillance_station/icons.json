@@ -20,6 +20,12 @@
     },
     "api_call": {
       "service": "mdi:api"
+    },
+    "ptz_move": {
+      "service": "mdi:pan"
+    },
+    "ptz_goto_preset": {
+      "service": "mdi:crosshairs-gps"
     }
   }
 }

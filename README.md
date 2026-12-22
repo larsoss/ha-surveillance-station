@@ -103,6 +103,7 @@ title: Front door
 zoom: 7200
 chunk: 60
 muted: false
+ptz: true
 transparent: false
 aspect_ratio: 4 / 3
 ```
@@ -113,12 +114,17 @@ aspect_ratio: 4 / 3
 | `live_entity` | – | Camera entity for the live view and the LIVE button |
 | `title` | `Camera` | Card title |
 | `zoom` | `7200` | Visible timeline span in seconds |
-| `chunk` | `60` | Seconds of recording fetched per piece (5–120) |
-| `muted` | `false` | Start playback muted |
+| `chunk` | `60` | Seconds of recording fetched per piece (5–300). Each piece is cut on the server and only sent once it is complete, so a longer piece means a longer wait before the first frame |
+| `muted` | `false` | Start playback muted. When the browser blocks sound, playback starts muted anyway and a *Tap for sound* button appears |
+| `ptz` | `true` | Show pan/tilt/zoom controls and presets in the live view, for cameras with PTZ control in Surveillance Station |
 | `transparent` | `false` | No card background, border or shadow |
 | `aspect_ratio` | `4 / 3` | Aspect ratio of the video area |
 
 **Using the timeline**: drag the bar to scroll through time and release to play from the white line, or tap a spot. Use the mouse wheel or the + / − buttons to zoom. Use the full screen button or double-tap the video to view it full screen.
+
+**Zooming into the video**: pinch with two fingers, or use the mouse wheel in full screen (Ctrl + wheel, or a trackpad pinch, outside full screen). Drag to move around the zoomed image, and double-tap or tap the zoom badge to reset. This digital zoom works for both live view and playback.
+
+**PTZ cameras**: for cameras with PTZ control in Surveillance Station, the live view shows arrows, a home button, optical zoom + / − and a list of presets. Set `ptz: false` to hide them.
 
 ## Automations
 
@@ -140,6 +146,8 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 | Service | Description |
 |---|---|
 | `surveillance_station.list_recordings` | Returns the raw recording list of a camera (troubleshooting) |
+| `surveillance_station.ptz_move` | Pan, tilt or zoom a PTZ camera for a short time (`direction`: `up`, `down`, `left`, `right`, `home`, `zoom_in`, `zoom_out`; `duration` in seconds) |
+| `surveillance_station.ptz_goto_preset` | Move a PTZ camera to a preset, by name or id |
 | `surveillance_station.api_call` | Read-only call to any `SYNO.SurveillanceStation.*` API (only `List`/`Get`/`Query`/... methods). Administrators only. |
 
 ## How it works
@@ -162,6 +170,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 - **"Custom element doesn't exist: surveillance-station-card"**: reload the page with Ctrl+Shift+R, or clear the frontend cache in the companion app.
 - **"No recording at this time"**: the camera was not recording at that moment, or the account lacks playback/download permission.
 - **No blue blocks**: no trigger sensors are configured for the camera, or the recorder does not keep their history.
+- **Playback stops after every piece in the Companion app, or only shows a play button**: the app's built-in browser blocks autoplay with sound until you tap the video. Since 0.4.0 the card reuses one video element and falls back to muted playback with a *Tap for sound* button, so pieces keep playing. On older versions, set `muted: true` on the card.
 - **Playback shows a different time than the one you picked on the timeline**: Surveillance Station stamps recordings with the clock of the NAS. When that clock drifts (for example because the NAS cannot reach its NTP server), the timeline and the video no longer match. The integration compares the NAS clock with Home Assistant every 15 minutes, corrects timestamps when they differ by more than 10 seconds, and shows a repair issue under **Settings → System → Repairs** from a difference of one minute. Fix the cause in DSM under **Control Panel → Regional Options → Time** (enable **Synchronize with NTP server**). The measured difference is also in the diagnostics download.
 - **Debug logging**:
 

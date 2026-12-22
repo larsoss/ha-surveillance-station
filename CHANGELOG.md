@@ -5,6 +5,19 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Added
+- Digital zoom in the card, live and during playback ([#3](https://github.com/larsoss/ha-surveillance-station/issues/3)): pinch with two fingers, or the mouse wheel in full screen (Ctrl + wheel or a trackpad pinch outside full screen). Drag to move around, double-tap or tap the zoom badge to reset. Without zoom, double-tap still toggles full screen.
+- PTZ control ([#4](https://github.com/larsoss/ha-surveillance-station/issues/4)): new services `surveillance_station.ptz_move` (pan, tilt, optical zoom, home) and `surveillance_station.ptz_goto_preset`, usable by every user. For cameras with PTZ control in Surveillance Station, the live view shows arrows, a home button, zoom + / − and the presets. Card option `ptz: false` hides them.
+- The *Last event* sensor has the attributes `camera_name`, `ptz` and `ptz_presets`.
+
+### Fixed
+- Playback in the Companion app stopped after every piece and only showed a play button ([#2](https://github.com/larsoss/ha-surveillance-station/issues/2)). The card now reuses one video element for all pieces, and when the app blocks autoplay with sound it plays muted and shows a *Tap for sound* button, so pieces keep playing on their own.
+
+### Changed
+- The `chunk` card option goes up to 300 seconds (was 120). A longer piece means a longer wait before the first frame.
+
 ### Development
 - Tests: `habluetooth` pinned below 10, because version 10 removed a function that the Home Assistant test fixtures still patch.
 
@@ -49,7 +62,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/larsoss/ha-surveillance-station/compare/v0.3.2...v0.3.3

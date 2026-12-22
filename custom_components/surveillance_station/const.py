@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "surveillance_station"
-VERSION = "0.3.5"
+VERSION = "0.4.0"
 
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_CAMERAS = "cameras"
@@ -50,3 +50,5 @@ STATIC_URL = "/surveillance_station_static"
 CARD_FILE = "surveillance-station-card.js"
 
 SERVICE_LIST_RECORDINGS = "list_recordings"
+SERVICE_PTZ_MOVE = "ptz_move"
+SERVICE_PTZ_GOTO_PRESET = "ptz_goto_preset"

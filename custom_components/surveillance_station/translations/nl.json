@@ -115,12 +115,57 @@
           "description": "Extra parameters voor de aanvraag."
         }
       }
+    },
+    "ptz_move": {
+      "name": "PTZ bewegen",
+      "description": "Laat een PTZ-camera kort draaien, kantelen of zoomen, of stuur hem naar zijn beginpositie.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Naam of id van de camera in Surveillance Station."
+        },
+        "direction": {
+          "name": "Richting",
+          "description": "Waarheen bewegen, of in-/uitzoomen."
+        },
+        "duration": {
+          "name": "Duur",
+          "description": "Hoe lang de beweging duurt."
+        }
+      }
+    },
+    "ptz_goto_preset": {
+      "name": "PTZ naar preset",
+      "description": "Stuur een PTZ-camera naar een van zijn presets.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Naam of id van de camera in Surveillance Station."
+        },
+        "preset": {
+          "name": "Preset",
+          "description": "Naam of id van de preset."
+        }
+      }
     }
   },
   "issues": {
     "clock_offset": {
       "title": "Klok van de Synology-NAS wijkt af van Home Assistant",
       "description": "De klok van de NAS ({title}) wijkt {offset} af van de klok van Home Assistant (een positieve waarde betekent dat de NAS-klok voorloopt). Surveillance Station geeft opnames de tijd van de NAS-klok, waardoor de tijdlijn anders het verkeerde moment zou afspelen.\n\nDe integratie corrigeert de tijden nu voor dit verschil, maar opnames van toen de klok verliep kunnen nog iets afwijken. Los de oorzaak op: ga in DSM naar **Configuratiescherm → Landinstellingen → Tijd**, zet **Synchroniseren met NTP-server** aan, kies een server die de NAS kan bereiken (bijvoorbeeld `pool.ntp.org` of je router) en klik op **Nu bijwerken**. Controleer ook of de tijd van de Home Assistant-host klopt.\n\nDeze melding verdwijnt vanzelf zodra de klokken weer gelijk lopen (elke 15 minuten gecontroleerd)."
+    }
+  },
+  "selector": {
+    "ptz_direction": {
+      "options": {
+        "up": "Omhoog",
+        "down": "Omlaag",
+        "left": "Links",
+        "right": "Rechts",
+        "home": "Beginpositie",
+        "zoom_in": "Inzoomen",
+        "zoom_out": "Uitzoomen"
+      }
     }
   }
 }

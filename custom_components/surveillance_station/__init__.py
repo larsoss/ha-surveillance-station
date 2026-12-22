@@ -43,6 +43,8 @@ from .const import (
     DEFAULT_VERIFY_SSL,
     DOMAIN,
     SERVICE_LIST_RECORDINGS,
+    SERVICE_PTZ_GOTO_PRESET,
+    SERVICE_PTZ_MOVE,
     STATIC_URL,
     VERSION,
 )
@@ -80,22 +82,70 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={VERSION}")
 
-    async def _list_recordings(call: ServiceCall) -> ServiceResponse:
-        wanted = str(call.data["camera"]).strip().lower()
-        hours = float(call.data.get("hours", 2))
+    def _find_camera(wanted_raw: Any) -> tuple[SSRuntime, int, dict[str, Any]]:
+        wanted = str(wanted_raw).strip().lower()
         for entry in hass.config_entries.async_entries(DOMAIN):
             if entry.state is not ConfigEntryState.LOADED:
                 continue
             runtime: SSRuntime = entry.runtime_data
             for cid, cam in runtime.cameras.items():
                 if wanted in (str(cid), cam["name"].lower()):
-                    now = dt_util.utcnow().timestamp()
-                    try:
-                        raw = await runtime.api.list_recordings_raw(cid, now - hours * 3600, now, 50)
-                    except SurveillanceStationError as err:
-                        raise ServiceValidationError(str(err)) from err
-                    return {"camera_id": cid, "camera": cam["name"], "response": raw}
-        raise ServiceValidationError(f"Camera '{call.data['camera']}' not found")
+                    return runtime, cid, cam
+        raise ServiceValidationError(f"Camera '{wanted_raw}' not found")
+
+    async def _list_recordings(call: ServiceCall) -> ServiceResponse:
+        hours = float(call.data.get("hours", 2))
+        runtime, cid, cam = _find_camera(call.data["camera"])
+        now = dt_util.utcnow().timestamp()
+        try:
+            raw = await runtime.api.list_recordings_raw(cid, now - hours * 3600, now, 50)
+        except SurveillanceStationError as err:
+            raise ServiceValidationError(str(err)) from err
+        return {"camera_id": cid, "camera": cam["name"], "response": raw}
+
+    def _ptz_camera(call: ServiceCall) -> tuple[SSRuntime, int, dict[str, Any]]:
+        runtime, cid, cam = _find_camera(call.data["camera"])
+        if not cam.get("ptz"):
+            raise ServiceValidationError(f"Camera '{cam['name']}' has no PTZ control in Surveillance Station")
+        return runtime, cid, cam
+
+    async def _ptz_move(call: ServiceCall) -> None:
+        runtime, cid, _cam = _ptz_camera(call)
+        direction = call.data["direction"]
+        duration = float(call.data.get("duration", 0.5))
+        api = runtime.api
+        try:
+            if direction == "home":
+                await api.ptz_move(cid, "home")
+                return
+            if direction.startswith("zoom_"):
+                control = direction.removeprefix("zoom_")
+                await api.ptz_zoom(cid, control, "Start")
+                await asyncio.sleep(duration)
+                await api.ptz_zoom(cid, control, "Stop")
+                return
+            await api.ptz_move(cid, direction, "Start")
+            await asyncio.sleep(duration)
+            await api.ptz_move(cid, direction, "Stop")
+        except SurveillanceStationError as err:
+            raise ServiceValidationError(f"PTZ command failed: {err}") from err
+
+    async def _ptz_goto_preset(call: ServiceCall) -> None:
+        runtime, cid, cam = _ptz_camera(call)
+        wanted = str(call.data["preset"]).strip()
+        preset_id: int | None = None
+        for preset in cam.get("presets", []):
+            if wanted in (str(preset["id"]), preset["name"]) or wanted.lower() == preset["name"].lower():
+                preset_id = preset["id"]
+                break
+        if preset_id is None and wanted.isdigit():
+            preset_id = int(wanted)
+        if preset_id is None:
+            raise ServiceValidationError(f"Preset '{wanted}' not found for camera '{cam['name']}'")
+        try:
+            await runtime.api.ptz_go_preset(cid, preset_id)
+        except SurveillanceStationError as err:
+            raise ServiceValidationError(f"PTZ command failed: {err}") from err
 
     async def _api_call(call: ServiceCall) -> ServiceResponse:
         method = str(call.data["method"])
@@ -134,6 +184,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         supports_response=SupportsResponse.ONLY,
     )
 
+    # PTZ control is meant for every user who can see the camera, like the PTZ buttons in DS cam.
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_PTZ_MOVE,
+        _ptz_move,
+        schema=vol.Schema(
+            {
+                vol.Required("camera"): cv.string,
+                vol.Required("direction"): vol.In(
+                    ["up", "down", "left", "right", "home", "zoom_in", "zoom_out"]
+                ),
+                vol.Optional("duration", default=0.5): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=5)),
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_PTZ_GOTO_PRESET,
+        _ptz_goto_preset,
+        schema=vol.Schema({vol.Required("camera"): cv.string, vol.Required("preset"): cv.string}),
+    )
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_LIST_RECORDINGS,
@@ -165,6 +237,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
     try:
         await api.login()
         cameras = {cam["id"]: cam for cam in await api.list_cameras()}
+        for cam in cameras.values():
+            cam["presets"] = []
+            if cam.get("ptz") and cam.get("preset_count"):
+                try:
+                    cam["presets"] = await api.ptz_presets(cam["id"])
+                except SurveillanceStationError as err:
+                    _LOGGER.debug("PTZ presets for camera %s not available: %s", cam["id"], err)
     except AuthError as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     except SurveillanceStationError as err:

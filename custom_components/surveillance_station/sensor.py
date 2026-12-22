@@ -32,7 +32,7 @@ class LastEventSensor(SSCameraEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     # Keep the list out of the recorder database.
-    _unrecorded_attributes = frozenset({"events", "clip", "thumbnail"})
+    _unrecorded_attributes = frozenset({"events", "clip", "thumbnail", "ptz", "ptz_presets"})
 
     def __init__(self, manager, camera) -> None:
         super().__init__(manager, camera, "laatste_gebeurtenis")
@@ -41,7 +41,14 @@ class LastEventSensor(SSCameraEntity, SensorEntity):
     @callback
     def _update_from_manager(self) -> None:
         latest = self.manager.latest(self.camera_id)
-        base = {"entry_id": self.manager.entry.entry_id, "camera_id": self.camera_id}
+        camera = self.manager.cameras.get(self.camera_id, {})
+        base = {
+            "entry_id": self.manager.entry.entry_id,
+            "camera_id": self.camera_id,
+            "camera_name": camera.get("name"),
+            "ptz": bool(camera.get("ptz")),
+            "ptz_presets": [p["name"] for p in camera.get("presets", [])],
+        }
         if latest is None:
             self._attr_native_value = None
             self._attr_extra_state_attributes = {**base, "events": []}

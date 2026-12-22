@@ -24,7 +24,7 @@ _LOGGER = logging.getLogger(__name__)
 
 MAX_RANGE = 3 * 86400  # s per timeline request
 MIN_CHUNK = 5
-MAX_CHUNK = 120
+MAX_CHUNK = 300
 
 
 def _manager(hass: HomeAssistant, entry_id: str) -> EventManager | None:
