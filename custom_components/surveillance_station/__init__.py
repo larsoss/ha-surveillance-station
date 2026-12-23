@@ -27,6 +27,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
@@ -42,9 +43,11 @@ from .const import (
     CONF_VERIFY_SSL,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
+    PRESET_REFRESH_MINUTES,
     SERVICE_LIST_RECORDINGS,
     SERVICE_PTZ_GOTO_PRESET,
     SERVICE_PTZ_MOVE,
+    SIGNAL_UPDATED,
     STATIC_URL,
     VERSION,
 )
@@ -133,11 +136,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _ptz_goto_preset(call: ServiceCall) -> None:
         runtime, cid, cam = _ptz_camera(call)
         wanted = str(call.data["preset"]).strip()
-        preset_id: int | None = None
-        for preset in cam.get("presets", []):
-            if wanted in (str(preset["id"]), preset["name"]) or wanted.lower() == preset["name"].lower():
-                preset_id = preset["id"]
-                break
+
+        def _match() -> int | None:
+            for preset in cam.get("presets", []):
+                if wanted in (str(preset["id"]), preset["name"]) or wanted.lower() == preset["name"].lower():
+                    return int(preset["id"])
+            return None
+
+        preset_id = _match()
+        if preset_id is None and await _async_load_presets(runtime.api, cam):
+            # a preset added in Surveillance Station since the last refresh
+            preset_id = _match()
         if preset_id is None and wanted.isdigit():
             preset_id = int(wanted)
         if preset_id is None:
@@ -239,11 +248,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
         cameras = {cam["id"]: cam for cam in await api.list_cameras()}
         for cam in cameras.values():
             cam["presets"] = []
-            if cam.get("ptz"):
-                try:
-                    cam["presets"] = await api.ptz_presets(cam["id"])
-                except SurveillanceStationError as err:
-                    _LOGGER.debug("PTZ presets for camera %s not available: %s", cam["id"], err)
+            await _async_load_presets(api, cam)
     except AuthError as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     except SurveillanceStationError as err:
@@ -274,6 +279,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
     entry.async_on_unload(
         async_track_time_interval(hass, _check_clock, timedelta(minutes=CLOCK_CHECK_MINUTES))
     )
+
+    # Presets added or renamed in Surveillance Station show up without a reload.
+    async def _refresh_presets(_now: datetime) -> None:
+        for cam in cameras.values():
+            if await _async_load_presets(api, cam):
+                async_dispatcher_send(hass, SIGNAL_UPDATED.format(entry.entry_id), cam["id"])
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, _refresh_presets, timedelta(minutes=PRESET_REFRESH_MINUTES))
+    )
+    return True
+
+
+async def _async_load_presets(api: SurveillanceStationApi, cam: dict[str, Any]) -> bool:
+    """Read the presets of a PTZ camera into cam["presets"]. True when they changed."""
+    if not cam.get("ptz"):
+        return False
+    try:
+        presets = await api.ptz_presets(cam["id"])
+    except SurveillanceStationError as err:
+        _LOGGER.debug("PTZ presets for camera %s not available: %s", cam["id"], err)
+        return False
+    if presets == cam.get("presets"):
+        return False
+    cam["presets"] = presets
     return True
 
 

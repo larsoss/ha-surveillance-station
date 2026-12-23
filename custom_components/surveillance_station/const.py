@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "surveillance_station"
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_CAMERAS = "cameras"
@@ -36,6 +36,8 @@ DEFAULT_SS_EVENTS = True
 CLOCK_ISSUE_SECONDS = 60
 CLOCK_ISSUE_CLEAR_SECONDS = 30  # issue disappears again below this difference
 CLOCK_CHECK_MINUTES = 15
+# how often the PTZ presets are read again from Surveillance Station
+PRESET_REFRESH_MINUTES = 10
 CLOCK_ISSUE_ID = "clock_offset_{}"  # format with entry_id
 
 # Clip cache (temporary, no duplicate storage)

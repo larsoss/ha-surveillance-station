@@ -14,6 +14,10 @@ from . import test_flow
 from .test_flow import BASE, CALLS, DATA
 
 
+BASE_PRESETS = [{"id": 1, "name": "Poort"}, {"id": 2, "name": "Tuin"}]
+PRESETS = list(BASE_PRESETS)
+
+
 async def ptz_handler(method, url, data):
     q = dict(url.query)
     api, m = q.get("api"), q.get("method")
@@ -39,8 +43,7 @@ async def ptz_handler(method, url, data):
     if api == "SYNO.SurveillanceStation.PTZ":
         CALLS.append({**q, "_http_method": method})
         if m == "ListPreset":
-            return AiohttpClientMockResponse(method, url, json={"success": True, "data": {"presets": [
-                {"id": 1, "name": "Poort"}, {"id": 2, "name": "Tuin"}]}})
+            return AiohttpClientMockResponse(method, url, json={"success": True, "data": {"presets": list(PRESETS)}})
         return AiohttpClientMockResponse(method, url, json={"success": True, "data": {}})
     return await test_flow.handler(method, url, data)
 
@@ -55,6 +58,8 @@ def ptz_nas(aioclient_mock):
 
 async def test_ptz_services(hass: HomeAssistant, ptz_nas, tmp_path, hass_read_only_user):
     from homeassistant.core import Context
+
+    PRESETS[:] = BASE_PRESETS
 
     hass.config.config_dir = str(tmp_path)
     assert await async_setup_component(hass, "http", {})
@@ -98,6 +103,22 @@ async def test_ptz_services(hass: HomeAssistant, ptz_nas, tmp_path, hass_read_on
         await hass.services.async_call(DOMAIN, "ptz_goto_preset", {"camera": "Oprit", "preset": "Dak"}, blocking=True)
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "ptz_move", {"camera": "Deurbel", "direction": "up"}, blocking=True)
+
+    # a preset added in Surveillance Station: the action finds it right away ...
+    PRESETS.append({"id": 3, "name": "Dak"})
+    CALLS.clear()
+    await hass.services.async_call(DOMAIN, "ptz_goto_preset", {"camera": "Oprit", "preset": "Dak"}, blocking=True)
+    assert [c["presetId"] for c in CALLS if c.get("method") == "GoPreset"] == ["3"]
+    # ... and the regular refresh puts new presets on the sensor
+    PRESETS.append({"id": 4, "name": "Oprit"})
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=11))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(state.entity_id)
+    assert state.attributes["ptz_presets"] == ["Poort", "Tuin", "Dak", "Oprit"]
+    PRESETS[:] = BASE_PRESETS
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)

@@ -5,6 +5,14 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-23
+
+### Changed
+- PTZ presets are read again from Surveillance Station every 10 minutes, so presets you add or rename there show up in the card without reloading the integration ([#4](https://github.com/larsoss/ha-surveillance-station/issues/4)). `surveillance_station.ptz_goto_preset` checks for new presets right away when it doesn't know the name.
+
+### Documentation
+- README: how the PTZ step size depends on the camera's speed setting in Surveillance Station, and what to do when a camera (such as some Tapo models) doesn't pass its presets on to Surveillance Station ([#4](https://github.com/larsoss/ha-surveillance-station/issues/4)).
+
 ## [0.4.5] - 2026-12-23
 
 ### Added
@@ -98,7 +106,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.2...v0.4.3

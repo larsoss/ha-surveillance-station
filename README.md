@@ -129,6 +129,10 @@ aspect_ratio: 4 / 3
 
 The controls only appear when Surveillance Station reports PTZ for the camera: check that the *Last event* sensor has the attribute `ptz: true` (Developer tools → States). If it says `false`, enable PTZ for the camera in Surveillance Station (**IP camera → Edit**), or use the PTZ controls of another integration such as ONVIF.
 
+**Step size**: each tap on an arrow moves the camera for half a second (`duration` in the action below). How far it turns in that time depends on the camera and its PTZ speed setting in Surveillance Station (**IP camera → Edit → PTZ**). If one tap moves too far, lower the speed there.
+
+**Presets**: the list shows the presets Surveillance Station knows for the camera. Some cameras (for example some Tapo models) don't pass their presets on to Surveillance Station; add them in Surveillance Station's own Live View and they appear here too. New or renamed presets are picked up within 10 minutes, and `ptz_goto_preset` finds a new preset right away.
+
 The PTZ services are actions, so they go in a button, script or automation, not in the card itself. For example a button that turns the camera left:
 
 ```yaml
