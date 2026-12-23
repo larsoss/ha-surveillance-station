@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.3";
+const SS_CARD_VERSION = "0.4.4";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -241,6 +241,12 @@ class SurveillanceStationCard extends HTMLElement {
         .fsbtn{position:absolute;top:8px;right:8px;z-index:3;width:36px;height:36px;border:none;border-radius:50%;cursor:pointer;
           background:rgba(0,0,0,.5);color:#fff;display:flex;align-items:center;justify-content:center;}
         .fsbtn svg{width:22px;height:22px;fill:currentColor;}
+        /* full screen on phones with a notch / status bar: keep the controls in the safe area */
+        .stage.pseudo-fs .fsbtn,.stage:fullscreen .fsbtn{top:calc(8px + env(safe-area-inset-top,0px));right:calc(8px + env(safe-area-inset-right,0px));}
+        .stage.pseudo-fs .badge,.stage:fullscreen .badge{top:calc(10px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));}
+        .stage.pseudo-fs .ptz,.stage:fullscreen .ptz{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));}
+        .stage.pseudo-fs .zoomind,.stage:fullscreen .zoomind{right:calc(10px + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));}
+        .stage.pseudo-fs .unmute,.stage:fullscreen .unmute{bottom:calc(12px + env(safe-area-inset-bottom,0px));}
         .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#ccc;font-size:14px;}
         .badge{position:absolute;top:10px;left:10px;padding:3px 9px;border-radius:10px;font-size:12px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);z-index:2;}
         .badge.live{background:#e53935;}

@@ -239,7 +239,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
         cameras = {cam["id"]: cam for cam in await api.list_cameras()}
         for cam in cameras.values():
             cam["presets"] = []
-            if cam.get("ptz") and cam.get("preset_count"):
+            if cam.get("ptz"):
                 try:
                     cam["presets"] = await api.ptz_presets(cam["id"])
                 except SurveillanceStationError as err:

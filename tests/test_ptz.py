@@ -25,8 +25,16 @@ async def ptz_handler(method, url, data):
     if api == "SYNO.SurveillanceStation.Camera" and m == "List":
         CALLS.append(q)
         return AiohttpClientMockResponse(method, url, json={"success": True, "data": {"cameras": [
-            {"id": 3, "newName": "Deurbel", "ptzCap": 0},
-            {"id": 9, "newName": "Oprit", "ptzCap": 7, "presetNum": 2, "enablePtzControl": True},
+            {"id": 3, "newName": "Deurbel"},
+            {"id": 9, "newName": "Oprit"},
+        ]}})
+    if api == "SYNO.SurveillanceStation.Camera" and m == "GetInfo":
+        # like a real NAS: the PTZ fields only come with GetInfo and ptz=true
+        CALLS.append(q)
+        assert q.get("ptz") == "true" and q.get("cameraIds") == "3,9"
+        return AiohttpClientMockResponse(method, url, json={"success": True, "data": {"cameras": [
+            {"id": 3, "ptzCap": 0, "presetNum": 0},
+            {"id": 9, "ptzCap": 7, "presetNum": 0},
         ]}})
     if api == "SYNO.SurveillanceStation.PTZ":
         CALLS.append({**q, "_http_method": method})

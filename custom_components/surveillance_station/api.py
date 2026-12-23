@@ -149,6 +149,17 @@ def parse_event_map(
     return out
 
 
+def _apply_ptz_info(cam: dict[str, Any], info: dict[str, Any]) -> None:
+    """Take the PTZ fields from a Camera.List/GetInfo item, when it has them."""
+    if "ptzCap" not in info:
+        return
+    # ptzCap is a bit mask of what the camera can do (0 = no PTZ)
+    cap = int(info.get("ptzCap") or 0)
+    cam["ptz_cap"] = cap
+    cam["ptz"] = bool(cap) and info.get("enablePtzControl", True) is not False
+    cam["preset_count"] = int(info.get("presetNum") or 0)
+
+
 class SurveillanceStationApi:
     """Client for Surveillance Station via DSM."""
 
@@ -366,13 +377,41 @@ class SurveillanceStationApi:
                     "vendor": cam.get("vendor"),
                     "model": cam.get("model"),
                     "enabled": cam.get("enabled", True),
-                    # ptzCap is a bit mask of what the camera can do (0 = no PTZ)
-                    "ptz": bool(cam.get("ptzCap")) and cam.get("enablePtzControl", True) is not False,
-                    "ptz_cap": int(cam.get("ptzCap") or 0),
-                    "preset_count": int(cam.get("presetNum") or 0),
+                    "ptz": False,
+                    "ptz_cap": 0,
+                    "preset_count": 0,
                 }
             )
+            _apply_ptz_info(cameras[-1], cam)
+        await self._load_ptz_info(cameras)
         return cameras
+
+    async def _load_ptz_info(self, cameras: list[dict[str, Any]]) -> None:
+        """Fill in the PTZ fields.
+
+        Camera.List (v9) leaves the PTZ fields out; only Camera.GetInfo with ptz=true has them.
+        """
+        if not cameras:
+            return
+        try:
+            data = await self.request(
+                API_CAMERA,
+                "GetInfo",
+                8,
+                cameraIds=",".join(str(cam["id"]) for cam in cameras),
+                ptz="true",
+            )
+        except SurveillanceStationError as err:
+            _LOGGER.debug("PTZ info not available: %s", err)
+            return
+        by_id = {cam["id"]: cam for cam in cameras}
+        for info in data.get("cameras", []):
+            try:
+                cam = by_id.get(int(info.get("id")))
+            except (TypeError, ValueError):
+                continue
+            if cam is not None:
+                _apply_ptz_info(cam, info)
 
     async def snapshot(self, camera_id: int) -> bytes:
         """Current snapshot of a camera."""

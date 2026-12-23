@@ -5,6 +5,12 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-23
+
+### Fixed
+- PTZ cameras were never recognised: `Camera.List` leaves the PTZ fields out, so `ptz` was always `false` and the PTZ controls and actions never worked ([#4](https://github.com/larsoss/ha-surveillance-station/issues/4)). The integration now reads them with `Camera.GetInfo`. Presets are loaded for every PTZ camera.
+- Full screen on iPhone: the exit button, the *Live* badge and the other controls no longer sit under the clock, battery icon or home bar; they keep to the safe area of the screen ([#3](https://github.com/larsoss/ha-surveillance-station/issues/3)).
+
 ## [0.4.3] - 2026-12-22
 
 ### Added
@@ -85,6 +91,7 @@ Each release on GitHub uses the section of its version as release notes.
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
 [Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.3...HEAD
+[0.4.4]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.0...v0.4.1
