@@ -1,0 +1,171 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Surveillance Station",
+        "description": "Verwende vorzugsweise ein separates DSM-Benutzerkonto, das nur Zugriff auf Surveillance Station (Liveansicht und Wiedergabe/Download) hat und für das keine Zwei-Faktor-Authentifizierung aktiviert ist.",
+        "data": {
+          "host": "Hostname oder IP-Adresse des NAS",
+          "port": "Port",
+          "ssl": "HTTPS verwenden",
+          "verify_ssl": "SSL-Zertifikat überprüfen",
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "port": "5001 für HTTPS, 5000 für HTTP.",
+          "verify_ssl": "Bei Verwendung des standardmäßigen selbstsignierten DSM-Zertifikats deaktivieren."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut authentifizieren",
+        "description": "Die Zugangsdaten für Surveillance Station sind nicht mehr gültig.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Das NAS ist nicht erreichbar.",
+      "invalid_auth": "Anmeldung fehlgeschlagen (Benutzername, Passwort, Zwei-Faktor-Authentifizierung oder Berechtigungen).",
+      "no_surveillance": "Surveillance Station antwortet nicht oder dem Benutzerkonto fehlen die erforderlichen Berechtigungen."
+    },
+    "abort": {
+      "already_configured": "Dieses NAS ist bereits konfiguriert.",
+      "reauth_successful": "Erneute Authentifizierung erfolgreich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kamera auswählen",
+        "description": "Wähle die Kamera aus, die du konfigurieren möchtest.",
+        "data": {
+          "camera": "Kamera"
+        }
+      },
+      "camera": {
+        "title": "Ereignisse für {camera}",
+        "description": "Wähle aus, welche binären Sensoren in Home Assistant ein Ereignis auslösen (z. B. Personen-, Besucher- oder Bewegungssensoren der Kamera). Diese Ereignisse erscheinen als blaue Blöcke auf der Zeitleiste. Die Clips werden einschließlich des Vorlaufs aus der Surveillance-Station-Aufzeichnung ausgeschnitten.",
+        "data": {
+          "triggers": "Auslösende Sensoren",
+          "pre_roll": "Vorlauf",
+          "post_roll": "Nachlauf",
+          "ss_events": "Bewegungs- und Erkennungsereignisse aus Surveillance Station (wie in DS cam)"
+        },
+        "data_description": {
+          "pre_roll": "Anzahl der Sekunden vor dem Ereignis, mit denen der Clip beginnt.",
+          "post_roll": "Anzahl der Sekunden nach dem Ereignis, mit denen der Clip endet."
+        }
+      }
+    },
+    "abort": {
+      "not_loaded": "Die Integration ist nicht geladen."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "laatste_gebeurtenis": {
+        "name": "Letztes Ereignis"
+      },
+      "gebeurtenissen_vandaag": {
+        "name": "Ereignisse heute"
+      }
+    },
+    "image": {
+      "laatste_gebeurtenis_beeld": {
+        "name": "Letztes Ereignis"
+      }
+    }
+  },
+  "services": {
+    "list_recordings": {
+      "name": "Aufzeichnungen auflisten",
+      "description": "Gibt die unbearbeitete Liste der Aufzeichnungen aus Surveillance Station zurück (zur Fehlerdiagnose).",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "Name oder ID der Kamera."
+        },
+        "hours": {
+          "name": "Stunden zurück",
+          "description": "Wie viele Stunden zurück gesucht werden soll."
+        }
+      }
+    },
+    "api_call": {
+      "name": "API aufrufen (Debug)",
+      "description": "Schreibgeschützter Aufruf einer Surveillance-Station-API (nur Methoden wie List/Get/Query/...).",
+      "fields": {
+        "api": {
+          "name": "API",
+          "description": "Zum Beispiel SYNO.SurveillanceStation.Event."
+        },
+        "method": {
+          "name": "Methode",
+          "description": "Zum Beispiel List."
+        },
+        "version": {
+          "name": "Version",
+          "description": "API-Version."
+        },
+        "params": {
+          "name": "Parameter",
+          "description": "Zusätzliche Anfrageparameter."
+        }
+      }
+    },
+    "ptz_move": {
+      "name": "PTZ bewegen",
+      "description": "Eine PTZ-Kamera kurz schwenken, neigen oder zoomen oder in ihre Ausgangsposition fahren.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "Name oder ID der Kamera in Surveillance Station."
+        },
+        "direction": {
+          "name": "Richtung",
+          "description": "Bewegungsrichtung oder Zoomrichtung."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Wie lange die Bewegung ausgeführt werden soll."
+        }
+      }
+    },
+    "ptz_goto_preset": {
+      "name": "PTZ-Preset anfahren",
+      "description": "Eine PTZ-Kamera zu einer ihrer gespeicherten Positionen bewegen.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "Name oder ID der Kamera in Surveillance Station."
+        },
+        "preset": {
+          "name": "Preset",
+          "description": "Name oder ID des Presets."
+        }
+      }
+    }
+  },
+  "issues": {
+    "clock_offset": {
+      "title": "Uhrzeit des Synology-NAS weicht von Home Assistant ab",
+      "description": "Die Uhr des NAS ({title}) weicht um {offset} von der Uhrzeit in Home Assistant ab (ein positiver Wert bedeutet, dass die NAS-Uhr vorgeht). Surveillance Station versieht Aufzeichnungen mit der Uhrzeit des NAS. Dadurch könnte die Zeitleiste sonst den falschen Zeitpunkt wiedergeben.\n\nDie Integration korrigiert die Zeitstempel jetzt um diese Abweichung. Aufzeichnungen, die während einer fehlerhaften Zeitsynchronisierung erstellt wurden, können jedoch weiterhin leicht abweichen. Behebe die Ursache: Öffne in DSM **Systemsteuerung → Regionale Optionen → Zeit**, aktiviere **Mit NTP-Server synchronisieren**, wähle einen für das NAS erreichbaren Server (z. B. `pool.ntp.org` oder deinen Router) und klicke auf **Jetzt aktualisieren**. Überprüfe außerdem, ob die Uhrzeit des Home-Assistant-Hosts korrekt ist.\n\nDiese Meldung verschwindet automatisch, sobald die Uhren wieder übereinstimmen (Überprüfung alle 15 Minuten)."
+    }
+  },
+  "selector": {
+    "ptz_direction": {
+      "options": {
+        "up": "Nach oben",
+        "down": "Nach unten",
+        "left": "Nach links",
+        "right": "Nach rechts",
+        "home": "Ausgangsposition",
+        "zoom_in": "Vergrößern",
+        "zoom_out": "Verkleinern"
+      }
+    }
+  }
+}
