@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.4";
+const SS_CARD_VERSION = "0.4.5";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -354,9 +354,9 @@ class SurveillanceStationCard extends HTMLElement {
     $(".fs").addEventListener("click", () => this._toggleFullscreen());
     this._stage.addEventListener("dblclick", (ev) => {
       if (ev.target.closest && ev.target.closest(".ovl,.ptz,.fsbtn")) return;
-      // zoomed in: double-click/double-tap resets the zoom, otherwise it toggles full screen
-      if (this._z.s > 1.01) this._resetZoom();
-      else this._toggleFullscreen();
+      // a double tap was already handled by the touch code in _bindStageZoom
+      if (Date.now() - (this._dblTapAt || 0) < 700) return;
+      this._onDoubleTap();
     });
     $(".zoomin").addEventListener("click", () => this._zoom(-1));
     $(".zoomout").addEventListener("click", () => this._zoom(1));
@@ -683,6 +683,12 @@ class SurveillanceStationCard extends HTMLElement {
     this._applyZoom();
   }
 
+  _onDoubleTap() {
+    // zoomed in: double-click/double-tap resets the zoom, otherwise it toggles full screen
+    if (this._z.s > 1.01) this._resetZoom();
+    else this._toggleFullscreen();
+  }
+
   _bindStageZoom() {
     const st = this._stage;
     const pts = new Map();
@@ -706,9 +712,13 @@ class SurveillanceStationCard extends HTMLElement {
       },
       { passive: false }
     );
+    // Touch: iOS and the Companion app send no dblclick, so detect a double tap here.
+    let tap = null; // the finger that is down now, if it can still become a tap
+    let lastTap = null; // the previous tap: time and place
     st.addEventListener("pointerdown", (ev) => {
       if (skip(ev)) return;
       pts.set(ev.pointerId, local(ev));
+      tap = ev.pointerType !== "mouse" && pts.size === 1 ? { id: ev.pointerId, t: Date.now(), ...local(ev) } : null;
       if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
@@ -722,6 +732,7 @@ class SurveillanceStationCard extends HTMLElement {
     st.addEventListener("pointermove", (ev) => {
       if (!pts.has(ev.pointerId)) return;
       pts.set(ev.pointerId, local(ev));
+      if (tap && (pts.size > 1 || Math.hypot(local(ev).x - tap.x, local(ev).y - tap.y) > 12)) tap = null;
       if (pinch && pts.size >= 2) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
@@ -736,6 +747,18 @@ class SurveillanceStationCard extends HTMLElement {
       }
     });
     const up = (ev) => {
+      if (ev.type === "pointerup" && tap && tap.id === ev.pointerId && pts.size === 1 && Date.now() - tap.t < 300) {
+        const now = Date.now();
+        if (lastTap && now - lastTap.t < 350 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 40) {
+          lastTap = null;
+          this._dblTapAt = now;
+          ev.preventDefault();
+          this._onDoubleTap();
+        } else {
+          lastTap = { t: now, x: tap.x, y: tap.y };
+        }
+      }
+      tap = null;
       pts.delete(ev.pointerId);
       if (pts.size < 2) pinch = null;
       if (pts.size === 0) pan = null;

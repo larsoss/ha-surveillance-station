@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "surveillance_station"
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_CAMERAS = "cameras"

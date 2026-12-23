@@ -36,7 +36,7 @@ Home Assistant does **not** record anything itself and does not store copies of 
   - `sensor.<camera>_events_today`
 - **Media browser**: *Media → Surveillance Station → camera → events*
 - **Automation event** `surveillance_station_event` with `phase: start` / `end`, including `clip` and `thumbnail` URLs
-- English and Dutch, [more languages welcome](CONTRIBUTING.md)
+- English, Dutch and German, [more languages welcome](CONTRIBUTING.md)
 
 ## Requirements
 

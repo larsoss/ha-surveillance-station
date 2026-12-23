@@ -5,6 +5,14 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-23
+
+### Added
+- German translation of the integration and the card, by [@hans-kn](https://github.com/hans-kn) ([#5](https://github.com/larsoss/ha-surveillance-station/pull/5)).
+
+### Fixed
+- Double-tapping the video on a phone or tablet now enters and leaves full screen, and resets the zoom when zoomed in, just like a double click with the mouse ([#3](https://github.com/larsoss/ha-surveillance-station/issues/3)). iOS and the Companion app send no double-click event for touch, so the card now detects the double tap itself.
+
 ## [0.4.4] - 2026-12-23
 
 ### Fixed
@@ -90,7 +98,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.1...v0.4.2
