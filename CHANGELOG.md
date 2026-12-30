@@ -5,6 +5,15 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-30
+
+### Fixed
+- HEVC (H.265) recordings didn't play in Safari, Chrome on iOS and the Companion app on iOS, also after the repair from 0.4.9 ([#6](https://github.com/larsoss/ha-surveillance-station/issues/6)). Apple only plays HEVC in mp4 with the `hvc1` codec tag, and Surveillance Station delivers `hev1`. The repair now tags HEVC video as `hvc1`. Thanks to [@dresing](https://github.com/dresing) for finding this.
+
+### Changed
+- Once a repaired piece plays where the original didn't, the card asks for repaired pieces straight away, so playback on an iPhone no longer waits for a failed attempt at every piece.
+- A repaired piece of a recording that is still running is no longer taken from the cache.
+
 ## [0.4.9] - 2026-12-30
 
 ### Fixed
@@ -130,7 +139,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.9...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.10...HEAD
+[0.4.10]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.6...v0.4.7

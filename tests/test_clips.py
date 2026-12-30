@@ -121,3 +121,48 @@ async def test_repair_failure_serves_the_piece(hass: HomeAssistant, caplog) -> N
     assert path.exists() and not path.name.endswith(".fixed.mp4")
     assert "ffmpeg could not repair the piece" in caplog.text
     await cache.async_clear()
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not installed")
+async def test_repair_tags_hevc_as_hvc1(hass: HomeAssistant, tmp_path, caplog) -> None:
+    """Safari and iOS play HEVC in mp4 only with the hvc1 tag (#6)."""
+    src = tmp_path / "hev1.mp4"
+    done = subprocess.run(
+        [FFMPEG, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10", "-t", "2",
+         "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hev1", str(src)],
+        check=False,
+    )
+    if done.returncode != 0:
+        pytest.skip("ffmpeg without libx265")
+    api = FileApi(REC, src.read_bytes())
+    cache = ClipCache(hass, api, "entry_hevc")
+    caplog.set_level(logging.INFO, logger="custom_components.surveillance_station")
+    with patch("custom_components.surveillance_station.events.get_ffmpeg_manager", return_value=_manager()):
+        fixed = await cache.async_get(1, REC["start"] + 10, REC["start"] + 12, True, repair=True)
+    assert fixed.name.endswith(".fixed.mp4")
+    assert "HEVC tagged hvc1" in caplog.text
+    if shutil.which("ffprobe"):
+        tag = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_tag_string",
+             "-of", "csv=p=0", str(fixed)],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        assert tag == "hvc1"
+    await cache.async_clear()
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not installed")
+async def test_repair_of_a_running_piece_is_not_cached(hass: HomeAssistant, tmp_path) -> None:
+    src = tmp_path / "plain.mp4"
+    subprocess.run(
+        [FFMPEG, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10", "-t", "2",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)],
+        check=True,
+    )
+    api = FileApi(REC, src.read_bytes())
+    cache = ClipCache(hass, api, "entry_running")
+    with patch("custom_components.surveillance_station.events.get_ffmpeg_manager", return_value=_manager()):
+        await cache.async_get(1, REC["start"] + 10, REC["start"] + 12, False, repair=True)
+        await cache.async_get(1, REC["start"] + 10, REC["start"] + 12, False, repair=True)
+    assert len(api.downloads) == 2
+    await cache.async_clear()

@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 import logging
 import os
+import re
 from pathlib import Path
 import tempfile
 import time
@@ -177,17 +178,19 @@ class ClipCache:
         key = f"{camera_id}_{int(start)}_{int(end)}.mp4"
         path = self._dir / key
         if repair:
-            return await self._async_get_repaired(camera_id, start, end, path)
+            return await self._async_get_repaired(camera_id, start, end, path, final)
         async with self._locks[key]:
             if final and await self._hass.async_add_executor_job(_touch_if_exists, path):
                 return path
             await self._async_fetch(camera_id, start, end, path)
         return path
 
-    async def _async_get_repaired(self, camera_id: int, start: float, end: float, path: Path) -> Path:
+    async def _async_get_repaired(
+        self, camera_id: int, start: float, end: float, path: Path, final: bool
+    ) -> Path:
         fixed = path.with_name(path.stem + ".fixed.mp4")
         async with self._locks[fixed.name]:
-            if await self._hass.async_add_executor_job(_touch_if_exists, fixed):
+            if final and await self._hass.async_add_executor_job(_touch_if_exists, fixed):
                 return fixed
             async with self._locks[path.name]:
                 # the cached copy is the one the browser could not play: fetch it again
@@ -618,15 +621,35 @@ class EventManager:
 _FFMPEG_NOTE_WORDS = ("Stream #", "Duration:", "DTS", "PTS", "dts", "pts", "Invalid", "invalid", "corrupt", "error", "Error", "missing", "non-monoton", "discontinuity")
 
 
+async def _ffmpeg_video_codec(binary: str, src: Path) -> str | None:
+    """The codec of the first video stream, as ffmpeg names it (h264, hevc, ...)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            binary, "-hide_banner", "-nostdin", "-i", str(src),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=20)
+    except (OSError, asyncio.TimeoutError):
+        return None
+    match = re.search(r"Stream #\S+.*?: Video: (\w+)", stderr.decode(errors="ignore"))
+    return match.group(1) if match else None
+
+
 async def _ffmpeg_repair(hass: HomeAssistant, src: Path, dest: Path, camera_id: int) -> bool:
     """Remux a piece: new timestamps, video copied, audio to AAC (or left out). True when it worked."""
     binary = get_ffmpeg_manager(hass).binary
     tmp = dest.with_suffix(".part")
     base = [binary, "-hide_banner", "-nostdin", "-y", "-fflags", "+genpts+discardcorrupt", "-i", str(src)]
     tail = ["-movflags", "+faststart", "-avoid_negative_ts", "make_zero", "-f", "mp4", str(tmp)]
+    video = ["-map", "0:v:0", "-c:v", "copy"]
+    codec = await _ffmpeg_video_codec(binary, src)
+    if codec == "hevc":
+        # Safari, iOS and the Companion app on iOS only play HEVC in mp4 with the
+        # hvc1 sample entry; cameras and Surveillance Station often deliver hev1.
+        video += ["-tag:v", "hvc1"]
     attempts = (
-        ("with audio as AAC", ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "64k"]),
-        ("without audio", ["-map", "0:v:0", "-c:v", "copy", "-an"]),
+        ("with audio as AAC", [*video, "-map", "0:a:0?", "-c:a", "aac", "-b:a", "64k"]),
+        ("without audio", [*video, "-an"]),
     )
     notes = ""
     for label, args in attempts:
@@ -651,7 +674,10 @@ async def _ffmpeg_repair(hass: HomeAssistant, src: Path, dest: Path, camera_id: 
         if proc.returncode == 0 and size > 1024:
             await hass.async_add_executor_job(os.replace, tmp, dest)
             _LOGGER.info(
-                "Camera %s: a piece the browser could not play was repaired with ffmpeg (%s)", camera_id, label
+                "Camera %s: a piece the browser could not play was repaired with ffmpeg (%s%s)",
+                camera_id,
+                label,
+                ", HEVC tagged hvc1" if codec == "hevc" else "",
             )
             _LOGGER.debug("Camera %s: ffmpeg about %s: %s", camera_id, src.name, notes or "no remarks")
             return True

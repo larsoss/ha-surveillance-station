@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.9";
+const SS_CARD_VERSION = "0.4.10";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -447,6 +447,11 @@ class SurveillanceStationCard extends HTMLElement {
     return `/api/surveillance_station/play/${this._entryId}/${this._cameraId}/${Math.floor(t)}_${this._config.chunk}.mp4`;
   }
 
+  // the piece to load: repaired straight away once a repair turned out to be needed
+  _piecePath(t) {
+    return this._repairAll ? `${this._playPath(t)}?repair=1` : this._playPath(t);
+  }
+
   // ------------------------------------------------------------ view
   _showMsg(text) {
     if (!this._msg) return;
@@ -544,6 +549,9 @@ class SurveillanceStationCard extends HTMLElement {
     video.addEventListener("loadedmetadata", () => {
       video.playbackRate = this._speed;
       this._showMsg("");
+      // A repaired piece plays where the original didn't (for example HEVC on iOS):
+      // ask for repaired pieces straight away from now on.
+      if (this._repairTried && this._curUrl && this._curUrl.includes("repair=1")) this._repairAll = true;
     });
     video.addEventListener("timeupdate", () => {
       if (this._dragging || !this._video) return;
@@ -554,7 +562,7 @@ class SurveillanceStationCard extends HTMLElement {
         this._prefetched = true;
         const next = this._chunkStart + video.duration;
         if (next < Date.now() / 1000 - 15) {
-          this._sign(this._playPath(next)).then((u) => fetch(u, { headers: { Range: "bytes=0-0" } })).catch(() => {});
+          this._sign(this._piecePath(next)).then((u) => fetch(u, { headers: { Range: "bytes=0-0" } })).catch(() => {});
         }
       }
     });
@@ -665,7 +673,7 @@ class SurveillanceStationCard extends HTMLElement {
     }
     let url;
     try {
-      url = await this._sign(this._playPath(this._chunkStart));
+      url = await this._sign(this._piecePath(this._chunkStart));
     } catch (err) {
       return this._setMsg(this._t.sign_failed);
     }
@@ -673,7 +681,8 @@ class SurveillanceStationCard extends HTMLElement {
     if (this._userMuted) video.muted = true;
     else if (this._userUnmuted) video.muted = false;
     this._curUrl = url;
-    this._repairTried = false;
+    // a repaired piece that fails is not repaired again
+    this._repairTried = !!this._repairAll;
     this._video = video;
     this._prefetched = false;
     video.playbackRate = this._speed;
