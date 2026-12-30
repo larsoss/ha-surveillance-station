@@ -5,6 +5,9 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+### Documentation
+- README troubleshooting: for cameras with irregular stream timestamps (reported for Aqara), set the frame time correction in Surveillance Station to *by time received*. This fixed both the time difference and the pieces that wouldn't play. Found by [@made1990](https://github.com/made1990) ([#6](https://github.com/larsoss/ha-surveillance-station/issues/6)).
+
 ## [0.4.10] - 2026-12-30
 
 ### Fixed
