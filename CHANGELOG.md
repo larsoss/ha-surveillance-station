@@ -114,7 +114,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.3...v0.4.4
