@@ -5,6 +5,17 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-30
+
+### Fixed
+- A piece of recording the browser can't play (*could not be played (error 4)*) is now fetched once more and repaired by Home Assistant with ffmpeg before the card gives up ([#6](https://github.com/larsoss/ha-surveillance-station/issues/6)). The repair rebuilds the timestamps, copies the video unchanged and converts the audio to AAC (or leaves it out when that fails). This helps with cameras whose stream has broken timestamps or an audio track the browser doesn't support. Before, the retry got the same unplayable copy from the cache.
+
+### Changed
+- When a piece is repaired, the Home Assistant log says so; with debug logging on, it also lists what ffmpeg found in the piece (streams, timestamp problems). When the repair fails, the reason is logged as a warning.
+
+### Documentation
+- README troubleshooting: check the download file format (.mp4) and the recording index in Surveillance Station, and compare a varying time difference with Surveillance Station's own players.
+
 ## [0.4.8] - 2026-12-30
 
 ### Fixed
@@ -119,7 +130,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.5...v0.4.6

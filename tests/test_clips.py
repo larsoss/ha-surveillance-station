@@ -53,3 +53,71 @@ async def test_download_failure_is_logged(hass: HomeAssistant, caplog: pytest.Lo
         await cache.async_get(1, REC["start"] + 10, REC["start"] + 70, True)
     assert "fetching recording 405 from offset 10000 ms failed" in caplog.text
     assert "Connection reset" in caplog.text
+
+
+# ------------------------------------------------------------ repair (#6)
+import shutil
+import subprocess
+from types import SimpleNamespace
+from unittest.mock import patch
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+class FileApi(StubApi):
+    """Delivers the given bytes as the piece."""
+
+    def __init__(self, rec, data: bytes):
+        super().__init__(rec)
+        self.data = data
+
+    async def download_recording(self, rec, offset_ms, play_ms, dest):
+        self.downloads.append((rec["id"], offset_ms, play_ms))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(self.data)
+
+
+def _manager():
+    return SimpleNamespace(binary=FFMPEG or "ffmpeg")
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not installed")
+async def test_repair_remuxes_a_fresh_copy(hass: HomeAssistant, tmp_path, caplog) -> None:
+    src = tmp_path / "alaw.mov"
+    subprocess.run(
+        [FFMPEG, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10",
+         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000", "-t", "3",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_alaw", "-f", "mov", str(src)],
+        check=True,
+    )
+    api = FileApi(REC, src.read_bytes())
+    cache = ClipCache(hass, api, "entry_repair")
+    caplog.set_level(logging.DEBUG, logger="custom_components.surveillance_station")
+    with patch("custom_components.surveillance_station.events.get_ffmpeg_manager", return_value=_manager()):
+        plain = await cache.async_get(1, REC["start"] + 10, REC["start"] + 13, True)
+        fixed = await cache.async_get(1, REC["start"] + 10, REC["start"] + 13, True, repair=True)
+        again = await cache.async_get(1, REC["start"] + 10, REC["start"] + 13, True, repair=True)
+    assert fixed.name.endswith(".fixed.mp4") and fixed.exists() and again == fixed
+    assert plain != fixed
+    # the repair fetched the piece again instead of using the cached copy, once
+    assert len(api.downloads) == 2
+    assert "repaired with ffmpeg (with audio as AAC)" in caplog.text
+    assert "Stream #" in caplog.text
+    if shutil.which("ffprobe"):
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(fixed)],
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+        assert out == ["h264", "aac"]
+    await cache.async_clear()
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not installed")
+async def test_repair_failure_serves_the_piece(hass: HomeAssistant, caplog) -> None:
+    api = FileApi(REC, b"not a video " * 200)
+    cache = ClipCache(hass, api, "entry_repair_fail")
+    with patch("custom_components.surveillance_station.events.get_ffmpeg_manager", return_value=_manager()):
+        path = await cache.async_get(1, REC["start"] + 10, REC["start"] + 70, True, repair=True)
+    assert path.exists() and not path.name.endswith(".fixed.mp4")
+    assert "ffmpeg could not repair the piece" in caplog.text
+    await cache.async_clear()

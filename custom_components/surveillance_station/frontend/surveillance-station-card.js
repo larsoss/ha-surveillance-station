@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.8";
+const SS_CARD_VERSION = "0.4.9";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -575,13 +575,22 @@ class SurveillanceStationCard extends HTMLElement {
       const code = video.error ? video.error.code : 0;
       if (code === 1) return; // MEDIA_ERR_ABORTED
       const t = this._chunkStart;
-      // Retry once: a slow NAS, a dropped connection or a piece that was still being
-      // cut can make the first attempt fail while the next one works.
-      if (this._retriedUrl !== url) {
-        this._retriedUrl = url;
+      // Retry once, with a fresh copy that Home Assistant repairs with ffmpeg: a slow
+      // NAS, a dropped connection, broken timestamps from the camera or an audio track
+      // the browser doesn't support can make a piece unplayable.
+      if (!this._repairTried) {
+        this._repairTried = true;
         await new Promise((resolve) => setTimeout(resolve, 1000));
         if (url !== this._curUrl) return;
-        video.src = url;
+        let fixed;
+        try {
+          fixed = await this._sign(`${this._playPath(t)}?repair=1`);
+        } catch (e) {
+          fixed = url;
+        }
+        if (url !== this._curUrl) return;
+        this._curUrl = fixed;
+        video.src = fixed;
         this._startVideo(video);
         return;
       }
@@ -664,7 +673,7 @@ class SurveillanceStationCard extends HTMLElement {
     if (this._userMuted) video.muted = true;
     else if (this._userUnmuted) video.muted = false;
     this._curUrl = url;
-    this._retriedUrl = null;
+    this._repairTried = false;
     this._video = video;
     this._prefetched = false;
     video.playbackRate = this._speed;

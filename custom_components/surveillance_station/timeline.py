@@ -178,15 +178,18 @@ class PlayView(HomeAssistantView):
         if t1 <= t0 + 1:
             return web.Response(status=HTTPStatus.CONFLICT, text="This part has not been recorded yet")
         final = t0 + dur < now - 10
+        # the card asks for a repaired copy when the browser could not play a piece
+        repair = request.query.get("repair") == "1"
         _LOGGER.debug(
-            "Playback camera %s: %s to %s (Home Assistant time), NAS clock correction %+.0f s",
+            "Playback camera %s: %s to %s (Home Assistant time), NAS clock correction %+.0f s%s",
             cid,
             dt_util.utc_from_timestamp(t0).isoformat(),
             dt_util.utc_from_timestamp(t1).isoformat(),
             manager.api.clock_offset,
+            ", repair requested" if request.query.get("repair") == "1" else "",
         )
         try:
-            path = await manager.clips.async_get(cid, t0, t1, final)
+            path = await manager.clips.async_get(cid, t0, t1, final, repair=repair)
         except ClipNotAvailable as err:
             return web.Response(status=HTTPStatus.SERVICE_UNAVAILABLE, text=str(err))
         except Exception as err:  # noqa: BLE001

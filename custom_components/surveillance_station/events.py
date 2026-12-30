@@ -165,44 +165,69 @@ class ClipCache:
         self._dir = Path(tempfile.gettempdir()) / DOMAIN / entry_id
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
-    async def async_get(self, camera_id: int, start: float, end: float, final: bool) -> Path:
+    async def async_get(
+        self, camera_id: int, start: float, end: float, final: bool, repair: bool = False
+    ) -> Path:
+        """A piece of recording as mp4.
+
+        With repair, the piece is fetched again (not from the cache) and passed through
+        ffmpeg: for a piece the browser could not play, for example because the camera's
+        stream has broken timestamps or an audio track the browser doesn't support.
+        """
         key = f"{camera_id}_{int(start)}_{int(end)}.mp4"
         path = self._dir / key
+        if repair:
+            return await self._async_get_repaired(camera_id, start, end, path)
         async with self._locks[key]:
             if final and await self._hass.async_add_executor_job(_touch_if_exists, path):
                 return path
-            await self.async_prune()
-            rec = await self._api.find_recording(camera_id, start)
-            if rec is None:
-                _LOGGER.debug(
-                    "Camera %s: no recording found that contains %s",
-                    camera_id,
-                    dt_util.utc_from_timestamp(start).isoformat(),
-                )
-                raise ClipNotAvailable("No recording found around this time")
-            offset_ms = int(max(0.0, start - rec["start"]) * 1000)
-            play_ms = int(max(1.0, end - start) * 1000)
+            await self._async_fetch(camera_id, start, end, path)
+        return path
+
+    async def _async_get_repaired(self, camera_id: int, start: float, end: float, path: Path) -> Path:
+        fixed = path.with_name(path.stem + ".fixed.mp4")
+        async with self._locks[fixed.name]:
+            if await self._hass.async_add_executor_job(_touch_if_exists, fixed):
+                return fixed
+            async with self._locks[path.name]:
+                # the cached copy is the one the browser could not play: fetch it again
+                await self._async_fetch(camera_id, start, end, path)
+            if await _ffmpeg_repair(self._hass, path, fixed, camera_id):
+                return fixed
+        return path
+
+    async def _async_fetch(self, camera_id: int, start: float, end: float, path: Path) -> None:
+        await self.async_prune()
+        rec = await self._api.find_recording(camera_id, start)
+        if rec is None:
             _LOGGER.debug(
-                "Camera %s: recording %s starts %s (stops %s), playing from offset %d ms for %d ms",
+                "Camera %s: no recording found that contains %s",
+                camera_id,
+                dt_util.utc_from_timestamp(start).isoformat(),
+            )
+            raise ClipNotAvailable("No recording found around this time")
+        offset_ms = int(max(0.0, start - rec["start"]) * 1000)
+        play_ms = int(max(1.0, end - start) * 1000)
+        _LOGGER.debug(
+            "Camera %s: recording %s starts %s (stops %s), playing from offset %d ms for %d ms",
+            camera_id,
+            rec["id"],
+            dt_util.utc_from_timestamp(rec["start"]).isoformat(),
+            dt_util.utc_from_timestamp(rec["stop"]).isoformat() if rec["stop"] else "still recording",
+            offset_ms,
+            play_ms,
+        )
+        try:
+            await self._api.download_recording(rec, offset_ms, play_ms, path)
+        except SurveillanceStationError as err:
+            _LOGGER.warning(
+                "Camera %s: fetching recording %s from offset %d ms failed: %s",
                 camera_id,
                 rec["id"],
-                dt_util.utc_from_timestamp(rec["start"]).isoformat(),
-                dt_util.utc_from_timestamp(rec["stop"]).isoformat() if rec["stop"] else "still recording",
                 offset_ms,
-                play_ms,
+                err,
             )
-            try:
-                await self._api.download_recording(rec, offset_ms, play_ms, path)
-            except SurveillanceStationError as err:
-                _LOGGER.warning(
-                    "Camera %s: fetching recording %s from offset %d ms failed: %s",
-                    camera_id,
-                    rec["id"],
-                    offset_ms,
-                    err,
-                )
-                raise ClipNotAvailable(str(err)) from err
-        return path
+            raise ClipNotAvailable(str(err)) from err
 
     async def async_prune(self) -> None:
         def _prune() -> None:
@@ -587,6 +612,59 @@ class EventManager:
                 str(cid): [e.to_dict() for e in evs] for cid, evs in self.events.items()
             }
         }
+
+
+# what ffmpeg says about a piece that is worth logging (stream info and problems)
+_FFMPEG_NOTE_WORDS = ("Stream #", "Duration:", "DTS", "PTS", "dts", "pts", "Invalid", "invalid", "corrupt", "error", "Error", "missing", "non-monoton", "discontinuity")
+
+
+async def _ffmpeg_repair(hass: HomeAssistant, src: Path, dest: Path, camera_id: int) -> bool:
+    """Remux a piece: new timestamps, video copied, audio to AAC (or left out). True when it worked."""
+    binary = get_ffmpeg_manager(hass).binary
+    tmp = dest.with_suffix(".part")
+    base = [binary, "-hide_banner", "-nostdin", "-y", "-fflags", "+genpts+discardcorrupt", "-i", str(src)]
+    tail = ["-movflags", "+faststart", "-avoid_negative_ts", "make_zero", "-f", "mp4", str(tmp)]
+    attempts = (
+        ("with audio as AAC", ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "64k"]),
+        ("without audio", ["-map", "0:v:0", "-c:v", "copy", "-an"]),
+    )
+    notes = ""
+    for label, args in attempts:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *base, *args, *tail, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+            )
+        except OSError as err:
+            _LOGGER.warning("Camera %s: starting ffmpeg to repair a piece failed: %s", camera_id, err)
+            return False
+        try:
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            _LOGGER.warning("Camera %s: repairing a piece with ffmpeg took too long", camera_id)
+            return False
+        lines = [ln.strip() for ln in stderr.decode(errors="ignore").splitlines()]
+        found = [ln for ln in lines if any(w in ln for w in _FFMPEG_NOTE_WORDS)]
+        notes = " | ".join(dict.fromkeys(found))[:1500]
+        size = await hass.async_add_executor_job(lambda: tmp.stat().st_size if tmp.exists() else 0)
+        if proc.returncode == 0 and size > 1024:
+            await hass.async_add_executor_job(os.replace, tmp, dest)
+            _LOGGER.info(
+                "Camera %s: a piece the browser could not play was repaired with ffmpeg (%s)", camera_id, label
+            )
+            _LOGGER.debug("Camera %s: ffmpeg about %s: %s", camera_id, src.name, notes or "no remarks")
+            return True
+        await hass.async_add_executor_job(_silent_remove, tmp)
+    _LOGGER.warning("Camera %s: ffmpeg could not repair the piece %s: %s", camera_id, src.name, notes or "no output")
+    return False
+
+
+def _silent_remove(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 async def _ffmpeg_frame(hass: HomeAssistant, url: str) -> bytes | None:
