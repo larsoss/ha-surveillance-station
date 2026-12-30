@@ -189,6 +189,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 
 ## Troubleshooting
 
+- **Entities show *unavailable***: Home Assistant can't reach the NAS. The integration checks this every minute, logs one line when the NAS can't be reached and one when it's back, and the entities return by themselves.
 - **"Custom element doesn't exist: surveillance-station-card"**: reload the page with Ctrl+Shift+R, or clear the frontend cache in the companion app.
 - **"No recording at this time"**: the camera was not recording at that moment, or the account lacks playback/download permission. Since 0.4.7 the card tries a piece once more before showing this, and the Home Assistant log contains a warning with the reason when Surveillance Station refused the piece. When the recording is there but the browser can't play it, the card fetches the piece once more and lets Home Assistant repair it with ffmpeg (new timestamps, audio converted to AAC, HEVC tagged `hvc1` for Safari and iOS); only when that fails too does it show *could not be played* with an error code. The Home Assistant log then says what ffmpeg found in the piece. Also check in Surveillance Station under **Recording → Advanced → Recording file** that the download file format is **.mp4** (not .avi), and try **Recording index → Start** there when recordings and their times don't match.
 - **No blue blocks**: Surveillance Station did not detect motion (check motion detection under **IP camera → Edit → Event detection**), the option *Motion and detection events from Surveillance Station* is off for the camera, or no trigger sensors are configured.
@@ -203,6 +204,13 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
   ```
 
   The diagnostics download of the integration contains the camera list, the available Surveillance Station APIs and the measured difference between the NAS clock and Home Assistant (credentials are redacted).
+
+## Removing the integration
+
+1. **Settings → Devices & services → Surveillance Station → ⋮ → Delete**. This removes the cameras' devices and entities from Home Assistant. Nothing changes in Surveillance Station: recordings and settings stay on the NAS.
+2. Remove the card from your dashboards.
+3. If you installed it from the Marketplace, remove it there too; otherwise delete `custom_components/surveillance_station`. Restart Home Assistant.
+4. Optional: delete the folder `surveillance_station` in your Home Assistant configuration folder (thumbnails and cached pieces of recordings), and the DSM account you created for the integration.
 
 ## Contributing and translations
 

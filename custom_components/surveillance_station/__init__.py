@@ -24,7 +24,12 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -33,9 +38,10 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .api import RESERVED_PARAMS, AuthError, SurveillanceStationApi, SurveillanceStationError
+from .api import RESERVED_PARAMS, AuthError, CannotConnect, SurveillanceStationApi, SurveillanceStationError
 from .const import (
     CARD_FILE,
+    AVAILABILITY_CHECK_SECONDS,
     CLOCK_CHECK_MINUTES,
     CLOCK_ISSUE_CLEAR_SECONDS,
     CLOCK_ISSUE_ID,
@@ -85,6 +91,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={VERSION}")
 
+    def _nas_error(err: SurveillanceStationError) -> HomeAssistantError:
+        """A failure on the NAS side: not the user's input."""
+        return HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="nas_error", translation_placeholders={"error": str(err)}
+        )
+
     def _find_camera(wanted_raw: Any) -> tuple[SSRuntime, int, dict[str, Any]]:
         wanted = str(wanted_raw).strip().lower()
         for entry in hass.config_entries.async_entries(DOMAIN):
@@ -94,7 +106,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             for cid, cam in runtime.cameras.items():
                 if wanted in (str(cid), cam["name"].lower()):
                     return runtime, cid, cam
-        raise ServiceValidationError(f"Camera '{wanted_raw}' not found")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="camera_not_found",
+            translation_placeholders={"camera": str(wanted_raw)},
+        )
 
     async def _list_recordings(call: ServiceCall) -> ServiceResponse:
         hours = float(call.data.get("hours", 2))
@@ -103,13 +119,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         try:
             raw = await runtime.api.list_recordings_raw(cid, now - hours * 3600, now, 50)
         except SurveillanceStationError as err:
-            raise ServiceValidationError(str(err)) from err
+            raise _nas_error(err) from err
         return {"camera_id": cid, "camera": cam["name"], "response": raw}
 
     def _ptz_camera(call: ServiceCall) -> tuple[SSRuntime, int, dict[str, Any]]:
         runtime, cid, cam = _find_camera(call.data["camera"])
         if not cam.get("ptz"):
-            raise ServiceValidationError(f"Camera '{cam['name']}' has no PTZ control in Surveillance Station")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_ptz",
+                translation_placeholders={"camera": cam["name"]},
+            )
         return runtime, cid, cam
 
     async def _ptz_move(call: ServiceCall) -> None:
@@ -131,7 +151,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await asyncio.sleep(duration)
             await api.ptz_move(cid, direction, "Stop")
         except SurveillanceStationError as err:
-            raise ServiceValidationError(f"PTZ command failed: {err}") from err
+            raise _nas_error(err) from err
 
     async def _ptz_goto_preset(call: ServiceCall) -> None:
         runtime, cid, cam = _ptz_camera(call)
@@ -150,16 +170,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if preset_id is None and wanted.isdigit():
             preset_id = int(wanted)
         if preset_id is None:
-            raise ServiceValidationError(f"Preset '{wanted}' not found for camera '{cam['name']}'")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="preset_not_found",
+                translation_placeholders={"preset": wanted, "camera": cam["name"]},
+            )
         try:
             await runtime.api.ptz_go_preset(cid, preset_id)
         except SurveillanceStationError as err:
-            raise ServiceValidationError(f"PTZ command failed: {err}") from err
+            raise _nas_error(err) from err
 
     async def _api_call(call: ServiceCall) -> ServiceResponse:
         method = str(call.data["method"])
         if not method.startswith(READ_ONLY_PREFIXES):
-            raise ServiceValidationError("Only read methods (List/Get/Query/...) are allowed")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="read_only")
         for entry in hass.config_entries.async_entries(DOMAIN):
             if entry.state is not ConfigEntryState.LOADED:
                 continue
@@ -172,9 +196,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     call.data["api"], method, int(call.data.get("version", 1)), **params
                 )
             except SurveillanceStationError as err:
-                raise ServiceValidationError(str(err)) from err
+                raise _nas_error(err) from err
             return {"response": data}
-        raise ServiceValidationError("No loaded Surveillance Station config entry")
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
 
     # Raw API access through the stored NAS account: administrators only.
     async_register_admin_service(
@@ -278,6 +302,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: SSConfigEntry) -> bool:
 
     entry.async_on_unload(
         async_track_time_interval(hass, _check_clock, timedelta(minutes=CLOCK_CHECK_MINUTES))
+    )
+
+    # Entities go unavailable while the NAS can't be reached, and come back after.
+    async def _check_available(_now: datetime) -> None:
+        try:
+            await api.async_check_clock()
+        except CannotConnect as err:
+            manager.async_set_available(False, str(err))
+            return
+        except SurveillanceStationError as err:
+            # the NAS answered, just not as expected: it is reachable
+            _LOGGER.debug("Availability check: %s", err)
+        manager.async_set_available(True)
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, _check_available, timedelta(seconds=AVAILABILITY_CHECK_SECONDS))
     )
 
     # Presets added or renamed in Surveillance Station show up without a reload.

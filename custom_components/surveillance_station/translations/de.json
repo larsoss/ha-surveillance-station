@@ -13,8 +13,12 @@
           "password": "Passwort"
         },
         "data_description": {
+          "host": "IP-Adresse oder Hostname des Synology NAS.",
           "port": "5001 für HTTPS, 5000 für HTTP.",
-          "verify_ssl": "Bei Verwendung des standardmäßigen selbstsignierten DSM-Zertifikats deaktivieren."
+          "ssl": "Über HTTPS mit DSM verbinden.",
+          "verify_ssl": "Bei Verwendung des standardmäßigen selbstsignierten DSM-Zertifikats deaktivieren.",
+          "username": "Ein DSM-Konto mit Zugriff auf Surveillance Station (Live-Ansicht und Wiedergabe/Download).",
+          "password": "Passwort dieses DSM-Kontos."
         }
       },
       "reauth_confirm": {
@@ -23,6 +27,10 @@
         "data": {
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "data_description": {
+          "username": "Das DSM-Konto für Surveillance Station.",
+          "password": "Das neue Passwort dieses Kontos."
         }
       }
     },
@@ -43,6 +51,9 @@
         "description": "Wähle die Kamera aus, die du konfigurieren möchtest.",
         "data": {
           "camera": "Kamera"
+        },
+        "data_description": {
+          "camera": "Die Kamera in Surveillance Station, deren Ereignisse du einrichten möchtest."
         }
       },
       "camera": {
@@ -55,8 +66,10 @@
           "ss_events": "Bewegungs- und Erkennungsereignisse aus Surveillance Station (wie in DS cam)"
         },
         "data_description": {
+          "triggers": "Binärsensoren, die beim Einschalten ein Ereignis starten, zum Beispiel die Personen- oder Besuchersensoren der Kamera.",
           "pre_roll": "Anzahl der Sekunden vor dem Ereignis, mit denen der Clip beginnt.",
-          "post_roll": "Anzahl der Sekunden nach dem Ereignis, mit denen der Clip endet."
+          "post_roll": "Anzahl der Sekunden nach dem Ereignis, mit denen der Clip endet.",
+          "ss_events": "Bewegungs- und Erkennungsmarkierungen von Surveillance Station als Ereignisse übernehmen, wie in DS cam. Wird jede Minute geprüft."
         }
       }
     },
@@ -166,6 +179,26 @@
         "zoom_in": "Vergrößern",
         "zoom_out": "Verkleinern"
       }
+    }
+  },
+  "exceptions": {
+    "camera_not_found": {
+      "message": "Kamera {camera} nicht gefunden. Verwende den Kameranamen oder die ID aus Surveillance Station."
+    },
+    "no_ptz": {
+      "message": "Kamera {camera} hat in Surveillance Station keine PTZ-Steuerung."
+    },
+    "preset_not_found": {
+      "message": "Preset {preset} für Kamera {camera} nicht gefunden."
+    },
+    "read_only": {
+      "message": "Nur Lesemethoden (List, Get, Query, ...) sind erlaubt."
+    },
+    "not_loaded": {
+      "message": "Es ist keine Surveillance Station geladen."
+    },
+    "nas_error": {
+      "message": "Surveillance Station konnte die Anfrage nicht ausführen: {error}"
     }
   }
 }

@@ -10,6 +10,9 @@ from homeassistant.util import dt as dt_util
 from . import SSConfigEntry
 from .entity import SSCameraEntity
 
+# Thumbnails come from the local store or one request to the NAS each.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: SSConfigEntry, async_add_entities: AddEntitiesCallback

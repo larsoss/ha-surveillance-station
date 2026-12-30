@@ -263,6 +263,8 @@ class SurveillanceStationApi:
                 return await resp.json(content_type=None)
         except aiohttp.ClientError as err:
             raise _connection_error(err) from None
+        except TimeoutError:
+            raise CannotConnect("Connection to Surveillance Station timed out") from None
 
     async def _post_json(self, path: str, data: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
         """POST with a form body, so values such as the password stay out of the URL."""
@@ -277,6 +279,8 @@ class SurveillanceStationApi:
                 return await resp.json(content_type=None)
         except aiohttp.ClientError as err:
             raise _connection_error(err) from None
+        except TimeoutError:
+            raise CannotConnect("Connection to Surveillance Station timed out") from None
 
     async def _discover(self) -> None:
         data = await self._get_json(

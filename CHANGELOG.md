@@ -5,8 +5,25 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+The integration now meets the rules of the **silver** tier of Home Assistant's integration quality scale. See `quality_scale.yaml` for the status per rule.
+
+### Added
+- The entities become *unavailable* while Home Assistant can't reach the NAS, and come back by themselves. The NAS is checked every minute; the log gets one line when it can't be reached and one when it's back.
+- Every field in the setup and options dialogs has a description, in English, Dutch and German.
+- `quality_scale.yaml` with the status of every quality scale rule.
+
+### Changed
+- Errors of the actions are translated. A failure on the NAS side is now reported as an error of Home Assistant instead of as invalid input; a wrong camera name, a camera without PTZ, an unknown preset and a write method in `api_call` are still reported as invalid input.
+- A request that times out is reported as a connection error, like other network errors.
+
 ### Documentation
 - README troubleshooting: for cameras with irregular stream timestamps (reported for Aqara), set the frame time correction in Surveillance Station to *by time received*. This fixed both the time difference and the pieces that wouldn't play. Found by [@made1990](https://github.com/made1990) ([#6](https://github.com/larsoss/ha-surveillance-station/issues/6)).
+- README: how to remove the integration, and what *unavailable* entities mean.
+
+### Tests
+- Test coverage raised from 84% to 96%, with tests for the API client's error handling, the setup and re-authentication flows, the HTTP views, the event manager and the ffmpeg helpers.
 
 ## [0.4.10] - 2026-12-30
 
@@ -142,7 +159,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.10...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.7...v0.4.8

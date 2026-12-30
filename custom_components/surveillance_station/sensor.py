@@ -15,6 +15,9 @@ from . import SSConfigEntry
 from .const import ATTR_EVENTS_COUNT
 from .entity import SSCameraEntity
 
+# The entities are pushed from the event manager: no polling, no limit needed.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: SSConfigEntry, async_add_entities: AddEntitiesCallback

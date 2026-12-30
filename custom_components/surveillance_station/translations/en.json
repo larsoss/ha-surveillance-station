@@ -13,8 +13,12 @@
           "password": "Password"
         },
         "data_description": {
+          "host": "IP address or host name of the Synology NAS.",
           "port": "5001 for HTTPS, 5000 for HTTP.",
-          "verify_ssl": "Turn off for the default self-signed DSM certificate."
+          "ssl": "Connect to DSM over HTTPS.",
+          "verify_ssl": "Turn off for the default self-signed DSM certificate.",
+          "username": "A DSM account with Surveillance Station access (live view and playback/download).",
+          "password": "Password of that DSM account."
         }
       },
       "reauth_confirm": {
@@ -23,6 +27,10 @@
         "data": {
           "username": "Username",
           "password": "Password"
+        },
+        "data_description": {
+          "username": "The DSM account for Surveillance Station.",
+          "password": "The new password of that account."
         }
       }
     },
@@ -43,6 +51,9 @@
         "description": "Choose the camera you want to configure.",
         "data": {
           "camera": "Camera"
+        },
+        "data_description": {
+          "camera": "The Surveillance Station camera whose events you want to set up."
         }
       },
       "camera": {
@@ -55,8 +66,10 @@
           "ss_events": "Motion and detection events from Surveillance Station (as in DS cam)"
         },
         "data_description": {
+          "triggers": "Binary sensors that start an event when they turn on, for example the person or visitor sensors of the camera.",
           "pre_roll": "Seconds before the event that the clip starts.",
-          "post_roll": "Seconds after the event that the clip ends."
+          "post_roll": "Seconds after the event that the clip ends.",
+          "ss_events": "Import the motion and detection marks of Surveillance Station as events, as shown in DS cam. Checked every minute."
         }
       }
     },
@@ -166,6 +179,26 @@
         "zoom_in": "Zoom in",
         "zoom_out": "Zoom out"
       }
+    }
+  },
+  "exceptions": {
+    "camera_not_found": {
+      "message": "Camera {camera} not found. Use the camera name or id from Surveillance Station."
+    },
+    "no_ptz": {
+      "message": "Camera {camera} has no PTZ control in Surveillance Station."
+    },
+    "preset_not_found": {
+      "message": "Preset {preset} not found for camera {camera}."
+    },
+    "read_only": {
+      "message": "Only read methods (List, Get, Query, ...) are allowed."
+    },
+    "not_loaded": {
+      "message": "No Surveillance Station is loaded."
+    },
+    "nas_error": {
+      "message": "Surveillance Station could not carry out the request: {error}"
     }
   }
 }

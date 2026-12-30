@@ -41,6 +41,11 @@ class SSCameraEntity(Entity):
             )
         )
 
+    @property
+    def available(self) -> bool:
+        """Unavailable while the NAS can't be reached."""
+        return self.manager.available
+
     @callback
     def _handle_update(self, camera_id: int) -> None:
         if camera_id == self.camera_id:

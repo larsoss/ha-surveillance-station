@@ -13,8 +13,12 @@
           "password": "Wachtwoord"
         },
         "data_description": {
+          "host": "IP-adres of hostnaam van de Synology NAS.",
           "port": "5001 voor HTTPS, 5000 voor HTTP.",
-          "verify_ssl": "Uitzetten bij het standaard zelfondertekende DSM-certificaat."
+          "ssl": "Verbind via HTTPS met DSM.",
+          "verify_ssl": "Uitzetten bij het standaard zelfondertekende DSM-certificaat.",
+          "username": "Een DSM-account met toegang tot Surveillance Station (live beeld en afspelen/downloaden).",
+          "password": "Wachtwoord van dat DSM-account."
         }
       },
       "reauth_confirm": {
@@ -23,6 +27,10 @@
         "data": {
           "username": "Gebruikersnaam",
           "password": "Wachtwoord"
+        },
+        "data_description": {
+          "username": "Het DSM-account voor Surveillance Station.",
+          "password": "Het nieuwe wachtwoord van dat account."
         }
       }
     },
@@ -43,6 +51,9 @@
         "description": "Kies de camera die je wilt instellen.",
         "data": {
           "camera": "Camera"
+        },
+        "data_description": {
+          "camera": "De camera in Surveillance Station waarvan je de gebeurtenissen wilt instellen."
         }
       },
       "camera": {
@@ -55,8 +66,10 @@
           "ss_events": "Bewegings- en detectiegebeurtenissen van Surveillance Station (zoals in DS cam)"
         },
         "data_description": {
+          "triggers": "Binaire sensoren die een gebeurtenis starten als ze aan gaan, bijvoorbeeld de persoon- of bezoekersensoren van de camera.",
           "pre_roll": "Aantal seconden vóór de gebeurtenis waarop de clip begint.",
-          "post_roll": "Aantal seconden na de gebeurtenis waarop de clip eindigt."
+          "post_roll": "Aantal seconden na de gebeurtenis waarop de clip eindigt.",
+          "ss_events": "Neem de bewegings- en detectiemarkeringen van Surveillance Station over als gebeurtenissen, zoals in DS cam. Wordt elke minuut gecontroleerd."
         }
       }
     },
@@ -166,6 +179,26 @@
         "zoom_in": "Inzoomen",
         "zoom_out": "Uitzoomen"
       }
+    }
+  },
+  "exceptions": {
+    "camera_not_found": {
+      "message": "Camera {camera} niet gevonden. Gebruik de cameranaam of het id uit Surveillance Station."
+    },
+    "no_ptz": {
+      "message": "Camera {camera} heeft geen PTZ-besturing in Surveillance Station."
+    },
+    "preset_not_found": {
+      "message": "Voorinstelling {preset} niet gevonden voor camera {camera}."
+    },
+    "read_only": {
+      "message": "Alleen leesmethodes (List, Get, Query, ...) zijn toegestaan."
+    },
+    "not_loaded": {
+      "message": "Er is geen Surveillance Station geladen."
+    },
+    "nas_error": {
+      "message": "Surveillance Station kon het verzoek niet uitvoeren: {error}"
     }
   }
 }

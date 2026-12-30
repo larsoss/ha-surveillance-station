@@ -295,6 +295,21 @@ class EventManager:
         self._unsubs: list[Any] = []
         self._pending_end: dict[int, Any] = {}
         self._ss_checked: dict[int, float] = {}
+        # False while the NAS can't be reached: the entities are unavailable then
+        self.available = True
+
+    @callback
+    def async_set_available(self, available: bool, reason: str | None = None) -> None:
+        """Note whether the NAS can be reached; log only the change."""
+        if available == self.available:
+            return
+        self.available = available
+        if available:
+            _LOGGER.info("Surveillance Station on %s can be reached again", self.entry.title)
+        else:
+            _LOGGER.info("Surveillance Station on %s can't be reached: %s", self.entry.title, reason)
+        for cid in self.cameras:
+            async_dispatcher_send(self.hass, SIGNAL_UPDATED.format(self.entry.entry_id), cid)
 
     # ------------------------------------------------------------ options
     def camera_options(self, camera_id: int) -> dict[str, Any]:
