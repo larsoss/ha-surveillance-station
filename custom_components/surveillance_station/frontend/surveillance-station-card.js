@@ -180,6 +180,8 @@ class SurveillanceStationCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._restorePopupAfterFullscreen();
+    
     if (this._onFsChange) {
       document.removeEventListener("fullscreenchange", this._onFsChange);
       document.removeEventListener("webkitfullscreenchange", this._onFsChange);
@@ -839,33 +841,147 @@ class SurveillanceStationCard extends HTMLElement {
     return fsEl === this._stage || this._stage.classList.contains("pseudo-fs");
   }
 
+  // Detect iPad, including iPadOS devices reporting as macOS.
+  _isIPad() {
+    return /iPad/i.test(navigator.userAgent) ||
+      (
+        navigator.platform === "MacIntel" &&
+        navigator.maxTouchPoints > 1
+      );
+  }
+
+  // Find the surrounding popup dialog across shadow DOM boundaries.
+  _findPopupDialog() {
+    let el = this;
+
+    while (el) {
+      if (
+        el instanceof HTMLElement &&
+        el.matches("dialog, .popup-card-dialog")
+      ) {
+        return el;
+      }
+
+      if (el.parentElement) {
+        el = el.parentElement;
+      } else {
+        const root = el.getRootNode();
+        el = root instanceof ShadowRoot ? root.host : null;
+      }
+    }
+
+    return null;
+  }
+
+  // Expand the popup when iPad uses pseudo-fullscreen.
+  _expandPopupForFullscreen() {
+    if (!this._isIPad()) return;
+
+    const dialog = this._findPopupDialog();
+    if (!dialog) return;
+
+    if (this._fullscreenPopupDialog) return;
+
+    this._fullscreenPopupDialog = dialog;
+    this._fullscreenPopupStyle =
+      dialog.getAttribute("style");
+
+    const properties = {
+      width: "100vw",
+      "max-width": "100vw",
+      height: "100dvh",
+      "max-height": "100dvh",
+      margin: "0",
+      padding: "0",
+      border: "0",
+      "border-radius": "0",
+      overflow: "hidden",
+      "box-sizing": "border-box"
+    };
+
+    for (const [property, value] of Object.entries(properties)) {
+      dialog.style.setProperty(property, value, "important");
+    }
+  }
+
+  // Restore the original popup appearance.
+  _restorePopupAfterFullscreen() {
+    const dialog = this._fullscreenPopupDialog;
+    if (!dialog) return;
+
+    if (this._fullscreenPopupStyle === null) {
+      dialog.removeAttribute("style");
+    } else {
+      dialog.setAttribute(
+        "style",
+        this._fullscreenPopupStyle
+      );
+    }
+
+    this._fullscreenPopupDialog = null;
+    this._fullscreenPopupStyle = null;
+  }
+
   async _toggleFullscreen() {
     const stage = this._stage;
+
     if (this._isFullscreen()) {
-      if (stage.classList.contains("pseudo-fs")) stage.classList.remove("pseudo-fs");
-      else if (document.exitFullscreen) await document.exitFullscreen().catch(() => {});
-      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+
+      if (stage.classList.contains("pseudo-fs")) {
+        stage.classList.remove("pseudo-fs");
+        this._restorePopupAfterFullscreen();
+
+      } else if (document.exitFullscreen) {
+        await document.exitFullscreen().catch(() => {});
+
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+
     } else {
-      const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+
+      const req =
+        stage.requestFullscreen ||
+        stage.webkitRequestFullscreen;
+
       let ok = false;
+
       if (req) {
         try {
-          // some webviews never settle the request: give up after 1.5 s
           await Promise.race([
             req.call(stage),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 1500)),
+            new Promise((_, reject) =>
+              setTimeout(
+                () => reject(new Error("timeout")),
+                1500
+              )
+            )
           ]);
+
           ok = this._isFullscreen();
-        } catch (e) { /* fall back below */ }
+
+        } catch (e) {
+          // Fall back to pseudo-fullscreen.
+        }
       }
-      // iPhone: no element fullscreen. Use the native video player for recordings,
-      // otherwise let the video area fill the window.
-      if (!ok && this._mode === "playback" && this._video && this._video.webkitEnterFullscreen) {
+
+      // Preserve native video fullscreen for iPhone playback.
+      if (
+        !ok &&
+        this._mode === "playback" &&
+        this._video &&
+        this._video.webkitEnterFullscreen
+      ) {
         this._video.webkitEnterFullscreen();
         return;
       }
-      if (!ok) stage.classList.add("pseudo-fs");
+
+      if (!ok) {
+        this._expandPopupForFullscreen();
+        stage.classList.add("pseudo-fs");
+      }
     }
+
     this._updateFsButton();
   }
 
