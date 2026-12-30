@@ -18,6 +18,7 @@
   "sign_failed": "Wiedergabe-URL konnte nicht signiert werden",
   "fetching": "Aufzeichnung wird abgerufen…",
   "no_recording": "Keine Aufzeichnung zu diesem Zeitpunkt",
+  "play_failed": "Dieser Teil der Aufzeichnung konnte nicht abgespielt werden (Fehler {code})",
   "not_found": "{entity} nicht gefunden",
   "unmute": "Tippen, um Ton einzuschalten",
   "reset_zoom": "Zoom zurücksetzen",

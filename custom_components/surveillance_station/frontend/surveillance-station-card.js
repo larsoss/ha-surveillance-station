@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.6";
+const SS_CARD_VERSION = "0.4.7";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -21,6 +21,7 @@ const SS_EN = {
   sign_failed: "Could not sign the playback URL",
   fetching: "Fetching recording…",
   no_recording: "No recording at this time",
+  play_failed: "This piece of the recording could not be played (error {code})",
   not_found: "{entity} not found",
   unmute: "Tap for sound",
   sound: "Sound on/off",
@@ -565,13 +566,31 @@ class SurveillanceStationCard extends HTMLElement {
     });
     video.addEventListener("error", async () => {
       const url = this._curUrl;
-      if (!url || !video.getAttribute("src")) return;
+      const src = video.getAttribute("src");
+      // An error of a piece that was already replaced (fast clicking on the timeline)
+      // or an aborted load says nothing about the piece that is loading now.
+      if (!url || !src || src !== url) return;
+      const code = video.error ? video.error.code : 0;
+      if (code === 1) return; // MEDIA_ERR_ABORTED
       const t = this._chunkStart;
+      // Retry once: a slow NAS, a dropped connection or a piece that was still being
+      // cut can make the first attempt fail while the next one works.
+      if (this._retriedUrl !== url) {
+        this._retriedUrl = url;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (url !== this._curUrl) return;
+        video.src = url;
+        this._startVideo(video);
+        return;
+      }
       let text = this._t.no_recording;
       try {
         const r = await fetch(url, { headers: { Range: "bytes=0-0" } });
         const ct = r.headers.get("content-type") || "";
-        if (!r.ok && ct.startsWith("text/plain")) {
+        if (r.ok) {
+          // The recording is there, but the browser cannot play it.
+          text = this._t.play_failed.replace("{code}", code || "?");
+        } else if (ct.startsWith("text/plain")) {
           const body = (await r.text()).trim();
           if (body && body.length < 200) text = body;
         }
@@ -643,6 +662,7 @@ class SurveillanceStationCard extends HTMLElement {
     if (this._userMuted) video.muted = true;
     else if (this._userUnmuted) video.muted = false;
     this._curUrl = url;
+    this._retriedUrl = null;
     this._video = video;
     this._prefetched = false;
     video.playbackRate = this._speed;

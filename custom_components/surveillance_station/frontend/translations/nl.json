@@ -18,6 +18,7 @@
   "sign_failed": "Kon het afspeeladres niet ondertekenen",
   "fetching": "Opname ophalen…",
   "no_recording": "Geen opname op dit tijdstip",
+  "play_failed": "Dit stuk van de opname kon niet worden afgespeeld (fout {code})",
   "not_found": "{entity} niet gevonden",
   "unmute": "Tik voor geluid",
   "reset_zoom": "Zoom herstellen",

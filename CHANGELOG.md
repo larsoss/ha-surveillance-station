@@ -5,6 +5,14 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-30
+
+### Fixed
+- Playback sometimes showed *No recording at this time* although the recording was there: trying again a moment later worked ([#6](https://github.com/larsoss/ha-surveillance-station/issues/6)). The card showed that message for any video error, including an error of a piece that had already been replaced by a newer click on the timeline. It now ignores those errors, tries a piece that fails once more after a second, and only then shows a message. When the recording exists but the browser can't play it, the message says so and gives the error code instead of claiming there is no recording.
+
+### Changed
+- When fetching a piece of a recording fails, the reason (for example the Surveillance Station error code) is now written to the Home Assistant log as a warning. With debug logging on, the log also shows when no recording was found for a moment, and when the recording that a piece is cut from stops ([#6](https://github.com/larsoss/ha-surveillance-station/issues/6)).
+
 ## [0.4.6] - 2026-12-23
 
 ### Changed

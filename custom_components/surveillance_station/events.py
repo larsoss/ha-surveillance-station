@@ -174,20 +174,33 @@ class ClipCache:
             await self.async_prune()
             rec = await self._api.find_recording(camera_id, start)
             if rec is None:
+                _LOGGER.debug(
+                    "Camera %s: no recording found that contains %s",
+                    camera_id,
+                    dt_util.utc_from_timestamp(start).isoformat(),
+                )
                 raise ClipNotAvailable("No recording found around this time")
             offset_ms = int(max(0.0, start - rec["start"]) * 1000)
             play_ms = int(max(1.0, end - start) * 1000)
             _LOGGER.debug(
-                "Camera %s: recording %s starts %s, playing from offset %d ms for %d ms",
+                "Camera %s: recording %s starts %s (stops %s), playing from offset %d ms for %d ms",
                 camera_id,
                 rec["id"],
                 dt_util.utc_from_timestamp(rec["start"]).isoformat(),
+                dt_util.utc_from_timestamp(rec["stop"]).isoformat() if rec["stop"] else "still recording",
                 offset_ms,
                 play_ms,
             )
             try:
                 await self._api.download_recording(rec, offset_ms, play_ms, path)
             except SurveillanceStationError as err:
+                _LOGGER.warning(
+                    "Camera %s: fetching recording %s from offset %d ms failed: %s",
+                    camera_id,
+                    rec["id"],
+                    offset_ms,
+                    err,
+                )
                 raise ClipNotAvailable(str(err)) from err
         return path
 

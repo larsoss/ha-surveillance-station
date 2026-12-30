@@ -18,6 +18,7 @@
   "sign_failed": "Could not sign the playback URL",
   "fetching": "Fetching recording…",
   "no_recording": "No recording at this time",
+  "play_failed": "This piece of the recording could not be played (error {code})",
   "not_found": "{entity} not found",
   "unmute": "Tap for sound",
   "reset_zoom": "Reset zoom",
