@@ -5,6 +5,11 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-30
+
+### Fixed
+- Full screen inside a popup (such as popup-card) stayed inside the popup on iPad. The popup now fills the screen while the card is in full screen, and gets its own look back afterwards. By [@hans-kn](https://github.com/hans-kn) ([#7](https://github.com/larsoss/ha-surveillance-station/pull/7)). This also applies to iPhone and other devices where the card uses its own full screen instead of the browser's.
+
 ## [0.4.7] - 2026-12-30
 
 ### Fixed
@@ -114,7 +119,8 @@ Each release on GitHub uses the section of its version as release notes.
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.4...v0.4.5

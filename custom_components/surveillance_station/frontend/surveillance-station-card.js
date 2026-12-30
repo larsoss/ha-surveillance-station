@@ -1,5 +1,5 @@
 /* Surveillance Station card: live view + scrollable timeline like DS cam. */
-const SS_CARD_VERSION = "0.4.7";
+const SS_CARD_VERSION = "0.4.8";
 // English defaults. Translations live in ./translations/<language>.json (contributions welcome).
 const SS_EN = {
   title: "Camera",
@@ -181,7 +181,7 @@ class SurveillanceStationCard extends HTMLElement {
 
   disconnectedCallback() {
     this._restorePopupAfterFullscreen();
-    
+
     if (this._onFsChange) {
       document.removeEventListener("fullscreenchange", this._onFsChange);
       document.removeEventListener("webkitfullscreenchange", this._onFsChange);
@@ -841,15 +841,6 @@ class SurveillanceStationCard extends HTMLElement {
     return fsEl === this._stage || this._stage.classList.contains("pseudo-fs");
   }
 
-  // Detect iPad, including iPadOS devices reporting as macOS.
-  _isIPad() {
-    return /iPad/i.test(navigator.userAgent) ||
-      (
-        navigator.platform === "MacIntel" &&
-        navigator.maxTouchPoints > 1
-      );
-  }
-
   // Find the surrounding popup dialog across shadow DOM boundaries.
   _findPopupDialog() {
     let el = this;
@@ -873,10 +864,10 @@ class SurveillanceStationCard extends HTMLElement {
     return null;
   }
 
-  // Expand the popup when iPad uses pseudo-fullscreen.
+  // Pseudo-fullscreen (iPad, iPhone, webviews without element fullscreen) is
+  // position:fixed, which a popup dialog keeps inside its own box: let the
+  // dialog fill the screen while it lasts.
   _expandPopupForFullscreen() {
-    if (!this._isIPad()) return;
-
     const dialog = this._findPopupDialog();
     if (!dialog) return;
 
@@ -948,6 +939,7 @@ class SurveillanceStationCard extends HTMLElement {
 
       if (req) {
         try {
+          // some webviews never settle the request: give up after 1.5 s
           await Promise.race([
             req.call(stage),
             new Promise((_, reject) =>
@@ -965,7 +957,8 @@ class SurveillanceStationCard extends HTMLElement {
         }
       }
 
-      // Preserve native video fullscreen for iPhone playback.
+      // iPhone: no element fullscreen. Use the native video player for recordings,
+      // otherwise let the video area fill the window.
       if (
         !ok &&
         this._mode === "playback" &&
