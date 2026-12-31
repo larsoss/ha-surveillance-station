@@ -5,6 +5,14 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+### Changed
+- The PTZ home button (and `ptz_move` with `direction: home`) now goes to a preset named **Home** in Surveillance Station when the camera has one ([#8](https://github.com/larsoss/ha-surveillance-station/issues/8)). Surveillance Station has no home position of its own, and many cameras don't have one either, so the button did nothing on those. Without such a preset, it still uses the camera's own home position. Suggested by [@fosterl2](https://github.com/fosterl2).
+
+### Documentation
+- README: how the home button works, and that a camera's own home position only exists on some models.
+
 ## [0.5.0] - 2026-12-30
 
 The integration now meets the rules of the **silver** tier of Home Assistant's integration quality scale. See `quality_scale.yaml` for the status per rule.
@@ -159,7 +167,8 @@ The integration now meets the rules of the **silver** tier of Home Assistant's i
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.8...v0.4.9

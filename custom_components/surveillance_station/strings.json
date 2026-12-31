@@ -131,7 +131,7 @@
     },
     "ptz_move": {
       "name": "PTZ move",
-      "description": "Pan, tilt or zoom a PTZ camera for a short time, or send it to its home position.",
+      "description": "Pan, tilt or zoom a PTZ camera for a short time, or send it home: to the preset named \"Home\" in Surveillance Station, or else to the camera's own home position.",
       "fields": {
         "camera": {
           "name": "Camera",

@@ -132,14 +132,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         return runtime, cid, cam
 
+    def _home_preset(cam: dict[str, Any]) -> int | None:
+        for preset in cam.get("presets", []):
+            if str(preset["name"]).strip().lower() == "home":
+                return int(preset["id"])
+        return None
+
     async def _ptz_move(call: ServiceCall) -> None:
-        runtime, cid, _cam = _ptz_camera(call)
+        runtime, cid, cam = _ptz_camera(call)
         direction = call.data["direction"]
         duration = float(call.data.get("duration", 0.5))
         api = runtime.api
         try:
             if direction == "home":
-                await api.ptz_move(cid, "home")
+                # Surveillance Station has no home position of its own: a preset named
+                # "Home" goes first, otherwise the camera's own home position (if any).
+                preset_id = _home_preset(cam)
+                if preset_id is None and await _async_load_presets(api, cam):
+                    preset_id = _home_preset(cam)
+                if preset_id is not None:
+                    await api.ptz_go_preset(cid, preset_id)
+                else:
+                    await api.ptz_move(cid, "home")
                 return
             if direction.startswith("zoom_"):
                 control = direction.removeprefix("zoom_")

@@ -95,6 +95,17 @@ async def test_ptz_services(hass: HomeAssistant, ptz_nas, tmp_path, hass_read_on
     home = [c for c in CALLS if c.get("method") == "Move"]
     assert len(home) == 1 and home[0]["direction"] == "home" and "moveType" not in home[0]
 
+    # a preset named "Home" in Surveillance Station goes first (#8)
+    PRESETS.append({"id": 9, "name": "home "})
+    CALLS.clear()
+    await hass.services.async_call(DOMAIN, "ptz_move", {"camera": "Oprit", "direction": "home"}, blocking=True)
+    assert [c["presetId"] for c in CALLS if c.get("method") == "GoPreset"] == ["9"]
+    assert not [c for c in CALLS if c.get("method") == "Move"]
+    PRESETS[:] = BASE_PRESETS
+    from custom_components.surveillance_station import _async_load_presets
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await _async_load_presets(entry.runtime_data.api, entry.runtime_data.cameras[9])
+
     CALLS.clear()
     await hass.services.async_call(DOMAIN, "ptz_goto_preset", {"camera": "Oprit", "preset": "tuin"}, blocking=True)
     assert [c["presetId"] for c in CALLS if c.get("method") == "GoPreset"] == ["2"]

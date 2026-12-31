@@ -127,6 +127,8 @@ aspect_ratio: 4 / 3
 
 **PTZ cameras**: for cameras with PTZ control in Surveillance Station, the live view shows arrows, a home button, optical zoom + / − and a list of presets. Set `ptz: false` to hide them.
 
+**Home button**: Surveillance Station has no home position of its own. If the camera has a preset named **Home** in Surveillance Station, the home button goes there. Otherwise it uses the camera's own home position, which only works if your camera model has one; many cameras don't. To be sure it works, add a preset called *Home* in Surveillance Station's Live View (PTZ panel → presets).
+
 The controls only appear when Surveillance Station reports PTZ for the camera: check that the *Last event* sensor has the attribute `ptz: true` (Developer tools → States). If it says `false`, enable PTZ for the camera in Surveillance Station (**IP camera → Edit**), or use the PTZ controls of another integration such as ONVIF.
 
 **Step size**: each tap on an arrow moves the camera for half a second (`duration` in the action below). How far it turns in that time depends on the camera and its PTZ speed setting in Surveillance Station (**IP camera → Edit → PTZ**). If one tap moves too far, lower the speed there.
@@ -168,7 +170,7 @@ Event data: `phase`, `camera`, `camera_id`, `event_id`, `start`, `end`, `types`,
 | Service | Description |
 |---|---|
 | `surveillance_station.list_recordings` | Returns the raw recording list of a camera (troubleshooting) |
-| `surveillance_station.ptz_move` | Pan, tilt or zoom a PTZ camera for a short time (`direction`: `up`, `down`, `left`, `right`, `home`, `zoom_in`, `zoom_out`; `duration` in seconds) |
+| `surveillance_station.ptz_move` | Pan, tilt or zoom a PTZ camera for a short time (`direction`: `up`, `down`, `left`, `right`, `home`, `zoom_in`, `zoom_out`; `duration` in seconds). `home` goes to the preset named *Home*, or else to the camera's own home position |
 | `surveillance_station.ptz_goto_preset` | Move a PTZ camera to a preset, by name or id |
 | `surveillance_station.api_call` | Read-only call to any `SYNO.SurveillanceStation.*` API (only `List`/`Get`/`Query`/... methods). Administrators only. |
 

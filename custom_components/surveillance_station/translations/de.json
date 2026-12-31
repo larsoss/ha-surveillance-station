@@ -131,7 +131,7 @@
     },
     "ptz_move": {
       "name": "PTZ bewegen",
-      "description": "Eine PTZ-Kamera kurz schwenken, neigen oder zoomen oder in ihre Ausgangsposition fahren.",
+      "description": "Eine PTZ-Kamera kurz schwenken, neigen oder zoomen, oder nach Hause schicken: zum Preset namens \"Home\" in Surveillance Station, sonst zur eigenen Ausgangsposition der Kamera.",
       "fields": {
         "camera": {
           "name": "Kamera",

@@ -131,7 +131,7 @@
     },
     "ptz_move": {
       "name": "PTZ bewegen",
-      "description": "Laat een PTZ-camera kort draaien, kantelen of zoomen, of stuur hem naar zijn beginpositie.",
+      "description": "Draai, kantel of zoom een PTZ-camera kort, of stuur hem naar huis: naar de voorinstelling met de naam \"Home\" in Surveillance Station, of anders naar de eigen beginpositie van de camera.",
       "fields": {
         "camera": {
           "name": "Camera",
