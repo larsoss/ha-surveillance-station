@@ -182,8 +182,6 @@ async def test_download(hass: HomeAssistant, fake, tmp_path) -> None:
     fake.answer("SYNO.SurveillanceStation.Recording", "Download", aiohttp.ClientConnectionError())
     with pytest.raises(CannotConnect):
         await api.download_recording(REC, 5000, 60000, tmp_path / "err3.mp4")
-    url = await api.recording_url(REC, 1000, 3000)
-    assert "offsetTimeMs=1000" in url and "playTimeMs=3000" in url
 
 
 async def test_find_recording_cache(hass: HomeAssistant) -> None:

@@ -65,7 +65,7 @@ Copy `custom_components/surveillance_station` into `/config/custom_components/` 
 Create a dedicated user in DSM, for example `homeassistant`:
 
 - DSM: allow only the **Surveillance Station** application, and do not enable 2-step verification for this account.
-- Surveillance Station → **Privilege settings**: give it a profile that allows **live view** and **playback / download** of the cameras you want to use.
+- Surveillance Station → **Privilege settings**: give it a profile that allows **live view** and **playback / download** of the cameras you want to use. Also allow **Audio in** if you want sound: without it, Surveillance Station leaves the audio out of the recordings it hands over.
 
 ### 2. Add the integration
 

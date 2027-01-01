@@ -5,6 +5,14 @@ Each release on GitHub uses the section of its version as release notes.
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-01
+
+### Fixed
+- Event thumbnails made from the recording failed, so `image.*_last_event` showed a broken image and `/thumb/...jpg` returned 404 ([#9](https://github.com/larsoss/ha-surveillance-station/issues/9)). ffmpeg read the Surveillance Station download URL directly, but that download has its `moov` box at the end and Surveillance Station ignores `Range` requests, so ffmpeg couldn't seek in it. The integration now fetches a short piece first, as for playback, and takes the frame from that file. Thanks to [@jrchen982](https://github.com/jrchen982) for the detailed analysis.
+
+### Documentation
+- README: allow **Audio in** in the Surveillance Station privilege profile to get sound in recordings ([#9](https://github.com/larsoss/ha-surveillance-station/issues/9)).
+
 ## [0.5.1] - 2026-12-31
 
 ### Changed
@@ -167,7 +175,8 @@ The integration now meets the rules of the **silver** tier of Home Assistant's i
 ### Added
 - First public release: DS cam style timeline card, playback from any moment, events and clips from Surveillance Station without recording twice.
 
-[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/larsoss/ha-surveillance-station/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/larsoss/ha-surveillance-station/compare/v0.4.9...v0.4.10

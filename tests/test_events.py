@@ -135,7 +135,7 @@ async def test_capture_thumb_errors(hass: HomeAssistant, loaded) -> None:  # noq
     assert event.thumb is False
 
 
-async def test_thumbnail_from_recording(hass: HomeAssistant, loaded) -> None:  # noqa: F811
+async def test_thumbnail_from_recording(hass: HomeAssistant, loaded, tmp_path) -> None:  # noqa: F811
     manager = loaded.runtime_data.manager
     now = time.time()
     active = SSEvent(id="3_a", camera_id=3, start=now - 5)
@@ -145,10 +145,15 @@ async def test_thumbnail_from_recording(hass: HomeAssistant, loaded) -> None:  #
         assert await manager.async_thumbnail(done) is None
     with patch.object(manager.api, "find_recording", AsyncMock(side_effect=CannotConnect("down"))):
         assert await manager.async_thumbnail(done) is None
-    with patch.object(manager.api, "find_recording", AsyncMock(return_value=dict(REC, start=now - 700))), \
-         patch.object(manager.api, "recording_url", AsyncMock(return_value="http://nas/rec")), \
-         patch.object(ev_mod, "_ffmpeg_frame", AsyncMock(return_value=b"\xff\xd8JPEG")):
+    # the frame comes from a downloaded piece, not from the download URL (#9)
+    piece = tmp_path / "piece.mp4"
+    piece.write_bytes(b"x" * 2048)
+    frame = AsyncMock(return_value=b"\xff\xd8JPEG")
+    with patch.object(manager.clips, "async_get", AsyncMock(return_value=piece)) as get, \
+         patch.object(ev_mod, "_ffmpeg_frame", frame):
         assert await manager.async_thumbnail(done) == b"\xff\xd8JPEG"
+    assert get.call_args.args == (3, done.start + 1, done.start + 4, True)
+    assert frame.call_args.args[1] == str(piece)
     assert done.thumb is True
 
 
@@ -211,3 +216,20 @@ async def test_ffmpeg_helper_failures(hass: HomeAssistant, tmp_path) -> None:
         with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=FakeProc())):
             assert await ev_mod._ffmpeg_frame(hass, "http://x") == b"\xff\xd8FRAME"
     assert not dest.exists()
+
+
+@pytest.mark.skipif(__import__("shutil").which("ffmpeg") is None, reason="ffmpeg not installed")
+async def test_frame_from_a_downloaded_piece(hass: HomeAssistant, tmp_path) -> None:
+    """ffmpeg reads the frame from a file, as the thumbnail now does (#9)."""
+    import subprocess
+
+    piece = tmp_path / "moov_last.mp4"
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10",
+         "-t", "3",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mp4", str(piece)],
+        check=True,
+    )
+    with patch.object(ev_mod, "get_ffmpeg_manager", return_value=_mgr()):
+        frame = await ev_mod._ffmpeg_frame(hass, str(piece))
+    assert frame and frame.startswith(b"\xff\xd8")

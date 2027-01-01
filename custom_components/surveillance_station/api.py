@@ -570,12 +570,6 @@ class SurveillanceStationApi:
         }
         return path, params
 
-    async def recording_url(self, rec: dict[str, Any], offset_ms: int, play_ms: int) -> str:
-        """Direct URL (with sid) for ffmpeg."""
-        sid = await self._ensure_login()
-        path, params = self._download_params(rec, offset_ms, play_ms, sid)
-        return f"{self._base}/{path}?{urlencode(_clean(params))}"
-
     async def download_recording(
         self, rec: dict[str, Any], offset_ms: int, play_ms: int, dest: Path
     ) -> None:

@@ -512,16 +512,15 @@ class EventManager:
             return data
         if event.active:
             return None
+        # Fetch a short piece first and let ffmpeg read the file: Surveillance Station
+        # puts the moov box at the end of a download and ignores Range requests, so
+        # ffmpeg can't seek in the download URL itself (#9).
         try:
-            rec = await self.api.find_recording(event.camera_id, event.start + 1)
-            if rec is None:
-                return None
-            offset = int(max(0.0, event.start + 1 - rec["start"]) * 1000)
-            url = await self.api.recording_url(rec, offset, 3000)
+            path = await self.clips.async_get(event.camera_id, event.start + 1, event.start + 4, True)
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Recording for thumbnail %s not found: %s", event.id, err)
+            _LOGGER.debug("Recording for thumbnail %s not available: %s", event.id, err)
             return None
-        data = await _ffmpeg_frame(self.hass, url)
+        data = await _ffmpeg_frame(self.hass, str(path))
         if data:
             await self.thumbs.async_save(event, data)
             event.thumb = True
@@ -709,7 +708,7 @@ def _silent_remove(path: Path) -> None:
 
 
 async def _ffmpeg_frame(hass: HomeAssistant, url: str) -> bytes | None:
-    """Grab a single frame from an (http) video source."""
+    """Grab a single frame from a video file or URL."""
     binary = get_ffmpeg_manager(hass).binary
     try:
         proc = await asyncio.create_subprocess_exec(
