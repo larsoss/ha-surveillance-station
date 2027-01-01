@@ -51,3 +51,5 @@ Please include the integration, Home Assistant and Surveillance Station versions
 ## Changelog
 
 Every change that users notice gets a line in [CHANGELOG.md](CHANGELOG.md), under `## [Unreleased]` while it is in progress. When you bump the version in `manifest.json`, rename that heading to the new version with the date. The Tests workflow fails when the manifest version has no changelog entry, and the release workflow uses that section as the release notes.
+
+When a release only changes the card (files under `frontend/`), start its section with the line `**No restart needed**: refresh the page or reset the frontend cache in the Companion app.` Home Assistant only loads new Python code at start-up, so every other release needs a restart.
